@@ -1,4 +1,5 @@
 import { Pause, Play, Sunrise, Sunset } from 'lucide-react'
+import { memo } from 'react'
 import { useSimulation } from '../../stores/simulation'
 import { HOUR, LAST_HOUR, japanTime } from '../../stores/forecast'
 import { jstStamp, jstTime } from '../clock'
@@ -10,9 +11,9 @@ function SolarMarker({ at, dawn, start }: { at: number | null; dawn?: boolean; s
   const forecast = start !== undefined
   const delta = at - (start ?? 0)
   if (forecast && (delta < 0 || delta > LAST_HOUR * 60)) return null
-  const index = Math.round(delta / 60)
+  const index = delta / 60
   const event = dawn ? '日の出' : '日の入り'
-  const label = `${event} ${jstTime(at)}${forecast ? ' に近い予報' : ''}に移動`
+  const label = `${event} ${jstTime(at)}に移動`
   const position = forecast ? delta / (LAST_HOUR * 60) : at / 1440
   return (
     <button
@@ -33,7 +34,7 @@ function SolarMarker({ at, dawn, start }: { at: number | null; dawn?: boolean; s
   )
 }
 
-function SolarEvents({ startMs }: { startMs: number }) {
+const SolarEvents = memo(function SolarEvents({ startMs }: { startMs: number }) {
   const { date, minutes } = japanTime(startMs)
   const today = daylightHours(date)
   const next = daylightHours(japanTime(startMs + 24 * HOUR).date)
@@ -45,7 +46,7 @@ function SolarEvents({ startMs }: { startMs: number }) {
       <SolarMarker at={next.sunset} start={minutes - 1440} />
     </>
   )
-}
+})
 
 export function Timeline() {
   const playing = useSimulation((s) => s.playing)
@@ -58,7 +59,7 @@ export function Timeline() {
   const value = mock ? minutes : index
   const max = mock ? 1439 : LAST_HOUR
   const position = `${(value / max) * 100}%`
-  const label = mock ? jstTime(minutes) : jstStamp(startMs + index * HOUR)
+  const label = mock ? jstTime(minutes) : jstStamp(startMs + Math.round(index * HOUR))
   const Icon = playing ? Pause : Play
   function togglePlay() {
     if (!mock && !playing && index === LAST_HOUR) useSimulation.getState().selectHour(0, true)
@@ -93,9 +94,21 @@ export function Timeline() {
           aria-label={mock ? 'シミュレーション時刻' : '予報対象時刻'}
           aria-valuetext={`${label} JST`}
           min={0}
+          step={mock ? 1 : 'any'}
           max={max}
           value={value}
           disabled={!mock && !series}
+          onKeyDown={(event) => {
+            if (mock) return
+            const direction = ['ArrowRight', 'ArrowUp'].includes(event.key)
+              ? 1
+              : ['ArrowLeft', 'ArrowDown'].includes(event.key)
+                ? -1
+                : 0
+            if (!direction) return
+            event.preventDefault()
+            useSimulation.getState().selectHour(index + direction * (event.shiftKey ? 1 / 60 : 1))
+          }}
           onChange={({ currentTarget }) => {
             const state = useSimulation.getState()
             if (mock) state.setMinutes(currentTarget.valueAsNumber)

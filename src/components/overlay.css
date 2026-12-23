@@ -64,9 +64,10 @@
 .forecast-summary div { gap: 6px; }
 .forecast-summary span { margin-right: 5px; font-size: 12px; }
 .forecast-summary svg:nth-of-type(2) { margin-left: 10px; }
+.forecast-kind { font-size: 11px; margin-top: 4px; }
 .forecast-summary p { margin-top: 5px; font-size: 11px; }
 .peak-heading:has(.forecast-summary)::before {
-  background: radial-gradient(ellipse at top left, #081427a6 5%, #08142763 42%, transparent 74%);
+  background: radial-gradient(ellipse farthest-side at top left, #081427a6 5%, #08142763 58%, transparent);
 }
 
 .map-tools, .restore { top: var(--top); right: var(--right); gap: 12px; }
@@ -314,6 +315,10 @@
 .forecast-details h4, .forecast-details p { font-size: 11px; color: var(--haze); line-height: 1.65; }
 .forecast-details h4 { margin-top: 11px; }
 .forecast-details strong { display: block; margin-block: 2px; font-size: 15px; }
+.decks li { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.decks span { color: var(--light); font-size: 11px; }
+.forecast-details thead th { line-height: 1.3; padding-block: 5px; }
+.forecast-details details { margin: 5px 0; }
 .forecast-details summary { color: var(--light); padding-block: 9px; }
 .forecast-details table { font-size: 11px; text-align: right; width: 100%; margin-bottom: 10px; }
 .forecast-details th { font-weight: 500; color: var(--haze); }
@@ -368,7 +373,8 @@
   .peak-heading .demo { font-size: 9px; padding: 2px 5px; }
   .peak-heading time { margin: 6px 0 0 43px; font-size: 12px; gap: 8px; }
   .forecast-summary { margin: 5px 0 0 43px; font-size: 12px; }
-  .forecast-summary p { font-size: 10px; }
+  .forecast-summary p, .forecast-kind { font-size: 10px; }
+  .forecast-kind { max-width: calc(100vw - 130px); }
   .peak-ui:has(.settings-panel) .forecast-summary { display: none; }
   .map-tools, .map-buttons { flex-direction: column; }
   .map-tools { gap: 10px; }
@@ -393,6 +399,8 @@
 @media (max-width: 360px) {
   .peak-ui { --edge: 10px; }
   .forecast-summary { margin-left: 0; }
+  .forecast-kind { max-width: calc(100vw - 80px); }
+  .peak-heading .demo { letter-spacing: 0; padding: 2px 3px; }
   .forecast-summary span { font-size: 11px; }
   .preset-trigger { font-size: 12px; gap: 4px; }
   .settings-panel { padding-inline: 12px; }

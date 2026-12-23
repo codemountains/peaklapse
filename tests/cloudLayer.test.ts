@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { WeatherRenderer } from '../src/engine/clouds/WeatherRenderer'
 import { preset, type PressureLevel } from '../src/weather'
-import { estimateClouds } from '../src/weather/cloudLayer'
+import { estimateProfile } from '../src/weather/cloudLayer'
+
+function estimateClouds(levels: PressureLevel[]) {
+  return estimateProfile(levels, 'jma_msm')?.representative ?? null
+}
 
 function profile(cover: number[]): PressureLevel[] {
   return [850, 800, 700, 600, 500].map((pressureHPa, i) => ({
@@ -78,25 +82,24 @@ describe('槍ヶ岳付近の代表雲層', () => {
   })
 })
 
-it('比較時の雲はモデル変更・時刻移動・待機の順序によらず再現できる', () => {
+it('同じ高度別の風と時刻で同じGPU入力を再現し、モックには変位を持ち込まない', () => {
   const weather = new WeatherRenderer()
   const west = { ...preset('sea'), windDirection: 270, windSpeed: 8 }
-  const north = { ...west, windDirection: 0, windSpeed: 5 }
-  const snapshot = () => [...weather.drift.value.toArray(), weather.evolution.value]
-  weather.update(west, 0.02, 'high', true, 3600)
-  expect(weather.drift.value.x).toBeCloseTo(8 * 3600)
-  const first = snapshot()
-  weather.update(north, 0.01, 'low', false, 3600)
-  expect(weather.drift.value.z).toBeCloseTo(5 * 3600)
-  weather.update(west, 0.01, 'high', true, 7200)
-  weather.update(west, 0.1, 'high', true, 3600)
-  expect(snapshot()).toEqual(first)
+  const layers = estimateProfile(
+    profile([90, 80, 0, 65, 70]),
+    'jma_msm',
+    [0, 1, 2, 3, 4].map((i) => ({ x: i * 100, z: -50 * i })),
+  )!
+  const snapshot = () => Array.from(weather.column.image.data!)
+  weather.update(layers.representative, 0.02, 'high', true, layers, 1)
+  const data = snapshot()
+  const evolution = weather.evolution.value
   weather.update(west, 0.1, 'high', true)
   expect(weather.drift.value.x).toBeCloseTo(0.8)
-  weather.update(west, 0.1, 'high', true, 3600)
-  expect(snapshot()).toEqual(first)
-  weather.update(west, 0.1, 'high', true, 0)
-  expect(snapshot()).toEqual([0, 0, 0, 0])
-  weather.update(north, 0.1, 'high', true, 0)
-  expect(snapshot()).toEqual([0, 0, 0, 0])
+  expect(snapshot()).not.toEqual(data)
+  weather.update(layers.representative, 0.1, 'low', false, layers, 1)
+  expect(snapshot()).toEqual(data)
+  expect(weather.evolution.value).toBe(evolution)
+  expect(weather.drift.value.toArray()).toEqual([0, 0, 0])
+  weather.dispose()
 })

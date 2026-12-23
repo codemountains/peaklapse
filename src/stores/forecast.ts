@@ -1,4 +1,5 @@
-import { estimateClouds, type ForecastLayer } from '../weather/cloudLayer'
+import { estimateProfile, type CloudProfile, type ForecastLayer } from '../weather/cloudLayer'
+import { sampleForecast, windOffsets } from '../weather/interpolate'
 import {
   OpenMeteoWeatherProvider,
   FORECAST_HOURS,
@@ -9,7 +10,15 @@ import {
 
 export { HOUR }
 export const LAST_HOUR = FORECAST_HOURS - 1
-export const models = { jma_msm: 'JMA MSM', gfs: 'NOAA GFS' } satisfies Record<ForecastModel, string>
+export const models = { jma_msm: 'JMA MSM', gfs: 'NOAA GFS', ecmwf_ifs: 'ECMWF IFS' } satisfies Record<
+  ForecastModel,
+  string
+>
+export const resolution = {
+  jma_msm: '0.1° · 約11 km · 3時間',
+  gfs: '0.25° · 約25 km · 1時間',
+  ecmwf_ifs: '0.25° · 約25 km · 3時間',
+} satisfies Record<ForecastModel, string>
 
 export function currentHour() {
   return Math.floor(Date.now() / HOUR) * HOUR
@@ -28,6 +37,8 @@ export interface ForecastWindow {
   startMs: number
   index: number
   series: ForecastSeries | null
+  sample: ForecastSeries['hours'][number] | null
+  profile: CloudProfile | null
   layer: ForecastLayer | null
   error: string | null
 }
@@ -38,16 +49,23 @@ export function forecastFrame(
   index: number,
   series: ForecastSeries | null = null,
 ) {
-  const hour = series?.hours[index]
+  // Round once to the displayed minute so direct selection and playback agree.
+  const minute = Math.round(index * 60)
+  index = minute / 60
+  const sample = series ? sampleForecast(series, index) : null
+  const profile =
+    series && sample ? estimateProfile(sample.levels, model, windOffsets(series, index)) : null
   const forecast: ForecastWindow = {
     model,
     startMs,
     index,
     series,
-    layer: hour ? estimateClouds(hour.levels) : null,
+    sample,
+    profile,
+    layer: profile?.representative ?? null,
     error: null,
   }
-  return { forecast, ...japanTime(startMs + index * HOUR) }
+  return { forecast, ...japanTime(startMs + minute * 60_000) }
 }
 
 // One 24-hour response per model for the current Yari window. Only successful

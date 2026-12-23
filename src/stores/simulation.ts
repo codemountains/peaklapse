@@ -128,9 +128,9 @@ export const useSimulation = create<SimulationState>((set, get) => ({
       forecast: { model, startMs, series },
     } = get()
     if (mock || !series || !Number.isFinite(value)) return
-    const index = Math.max(0, Math.min(LAST_HOUR, Math.round(value)))
+    const index = Math.max(0, Math.min(LAST_HOUR, value))
     const frame = forecastFrame(model, startMs, index, series)
-    set({ ...frame, playing: play && index < LAST_HOUR && frame.forecast.layer !== null })
+    set({ ...frame, playing: play && frame.forecast.index < LAST_HOUR && frame.forecast.layer !== null })
   },
   startMock: () => {
     loader.cancel()

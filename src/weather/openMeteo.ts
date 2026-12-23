@@ -1,7 +1,7 @@
 import { yari } from '../utils/geo'
 import type { ForecastData } from './index'
 
-export type ForecastModel = 'jma_msm' | 'gfs'
+export type ForecastModel = 'jma_msm' | 'gfs' | 'ecmwf_ifs'
 export interface ForecastSeries {
   readonly model: ForecastModel
   readonly fetchedAt: number
@@ -10,7 +10,14 @@ export interface ForecastSeries {
 }
 
 export const pressureLevels = [850, 800, 700, 600, 500] as const
-const modelIds = { jma_msm: 'jma_msm', gfs: 'gfs_global' } as const
+// The 0.25° IFS open-data product supplies pressure levels, but not 800 hPa.
+// Request only supported levels. An unexpected gap in one of them must stay null.
+const ifsLevels = pressureLevels.filter((pressure) => pressure !== 800)
+export function modelPressureLevels(model: ForecastModel): readonly number[] {
+  return model === 'ecmwf_ifs' ? ifsLevels : pressureLevels
+}
+
+const modelIds = { jma_msm: 'jma_msm', gfs: 'gfs_global', ecmwf_ifs: 'ecmwf_ifs025' } as const
 export const HOUR = 3_600_000
 export const FORECAST_HOURS = 24
 const levelUnits = {
@@ -22,10 +29,6 @@ const levelUnits = {
   temperature: '°C',
 }
 const surfaceUnits = { precipitation: 'mm', snowfall: 'cm', shortwave_radiation: 'W/m²' }
-const variables = [
-  ...pressureLevels.flatMap((p) => Object.keys(levelUnits).map((name) => `${name}_${p}hPa`)),
-  ...Object.keys(surfaceUnits),
-]
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -69,7 +72,7 @@ function parseHours(raw: unknown, startMs: number, model: ForecastModel): Foreca
       ...yari,
       model,
       validAt,
-      levels: pressureLevels.map((pressureHPa) => {
+      levels: modelPressureLevels(model).map((pressureHPa) => {
         const level = (key: keyof typeof levelUnits) =>
           read(`${key}_${pressureHPa}hPa`, levelUnits[key], index)
         return {
@@ -93,6 +96,12 @@ function parseHours(raw: unknown, startMs: number, model: ForecastModel): Foreca
 export class OpenMeteoWeatherProvider {
   async load(model: ForecastModel, startMs: number, signal: AbortSignal): Promise<ForecastSeries> {
     if (startMs % HOUR !== 0) throw new Error('予報の開始時刻は正時を指定してください')
+    const variables = [
+      ...modelPressureLevels(model).flatMap((p) =>
+        Object.keys(levelUnits).map((name) => `${name}_${p}hPa`),
+      ),
+      ...Object.keys(surfaceUnits),
+    ]
     // Explicit UTC boundaries keep the same 24 valid times across a model switch at the hour.
     const params = new URLSearchParams({
       latitude: String(yari.lat),

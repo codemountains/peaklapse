@@ -11,7 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useSimulation } from '../../stores/simulation'
-import { models } from '../../stores/forecast'
+import { models, resolution } from '../../stores/forecast'
 import type { ForecastModel } from '../../weather/openMeteo'
 import { preset, type WeatherId } from '../../weather'
 
@@ -73,7 +73,7 @@ export function Presets({ active, onOpen }: Props) {
         : trigger('weather', '予報モデル', models[model], Layers)}
       {active === 'weather' && !mock && (
         <section id="weather" aria-label="予報モデル" className="glass popup preset-list">
-          <h2>予報モデル · Open-Meteo</h2>
+          <h2>気圧面の格子と時間間隔</h2>
           {(Object.keys(models) as ForecastModel[]).map((key) => (
             <button
               type="button"
@@ -83,9 +83,7 @@ export function Presets({ active, onOpen }: Props) {
             >
               <span className="grow">
                 {models[key]}
-                <small>
-                  {key === 'jma_msm' ? '気象庁 · メソモデル' : '米国海洋大気庁 · 全球モデル'}
-                </small>
+                <small>{resolution[key]}</small>
               </span>
               {model === key && <Check size={16} />}
             </button>

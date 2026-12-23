@@ -1,7 +1,7 @@
 import { CodeXml } from 'lucide-react'
 import { useSimulation } from '../../stores/simulation'
-import { jstStamp, jstTime } from '../clock'
-import { models } from '../../stores/forecast'
+import { jstTime } from '../clock'
+import { ForecastDetails } from './ForecastDetails'
 import { Choice, Close, Range, Toggle } from './Fields'
 
 function DateFields() {
@@ -102,71 +102,6 @@ function WeatherFields() {
   )
 }
 
-function ForecastDetails() {
-  const { series, index, layer, model } = useSimulation((s) => s.forecast)
-  const hour = series?.hours[index]
-  const meters = (value: number) => Math.round(value).toLocaleString('ja-JP')
-  return (
-    <div className="forecast-details">
-      <h3>{models[model]} · 槍ヶ岳</h3>
-      {hour && series && (
-        <>
-          <p>
-            予報 {jstStamp(Date.parse(hour.validAt))} · 取得 {jstStamp(series.fetchedAt)} JST
-          </p>
-          <h4>描画する雲の範囲（推定）</h4>
-          {layer ? (
-            <>
-              <strong>
-                {layer.coverage === 0
-                  ? '対象の気圧面に雲なし'
-                  : `海抜 ${meters(layer.base)}〜${meters(layer.top)} m`}
-              </strong>
-              <p>
-                {layer.pressureHPa} hPa · 雲量 {layer.coverage}% · 風向 {Math.round(layer.windDirection)}
-                ° · 風速 {layer.windSpeed.toFixed(1)} m/s
-              </p>
-            </>
-          ) : (
-            <p>データ不足のため描画できません。</p>
-          )}
-          <details>
-            <summary>気圧面ごとの予報値</summary>
-            <table aria-label="気圧面ごとの予報値">
-              <thead>
-                <tr>
-                  <th>hPa</th>
-                  <th>海抜 m</th>
-                  <th>雲量 %</th>
-                  <th>風向 °</th>
-                  <th>風速 m/s</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hour.levels.map((l) => (
-                  <tr
-                    key={l.pressureHPa}
-                    className={layer?.pressureHPa === l.pressureHPa ? 'representative' : undefined}
-                  >
-                    <th>{l.pressureHPa}</th>
-                    <td>{l.geopotentialHeightM === null ? '—' : meters(l.geopotentialHeightM)}</td>
-                    <td>{l.cloudCoverPct ?? '—'}</td>
-                    <td>{l.windFromDeg ?? '—'}</td>
-                    <td>{l.windSpeedMs?.toFixed(1) ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
-        </>
-      )}
-      <p>
-        槍ヶ岳1地点の予報から雲の層を1つ推定し、周辺にも同じ条件で描画します。雲の形や位置、山頂からの視界はイメージです。
-      </p>
-    </div>
-  )
-}
-
 export function SettingsPanel({ close }: { close: () => void }) {
   const mock = useSimulation((s) => s.mock)
   const quality = useSimulation((s) => s.quality)
@@ -231,15 +166,15 @@ export function SettingsPanel({ close }: { close: () => void }) {
               <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
                 Open-Meteo
               </a>
-              （気象庁 MSM・NOAA GFS、
+              （気象庁 MSM・NOAA GFS・ECMWF IFS、
               <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
                 CC BY 4.0
               </a>
-              ）を加工。予報は1時間刻みで、元のモデルから補間された値を含みます。 気圧面の雲量は、JMA MSM
-              では相対湿度からの推定値、GFS ではモデルの予報値です。
+              ）を加工。予報は1時間刻みで、元のモデルから補間された値を含みます。 気圧面の雲量は、JMA
+              MSM・ECMWF IFS では相対湿度からの推定値、GFS ではモデルの予報値です。
             </p>
             <p>
-              雲量20%以上の気圧面のうち山頂に最も近い面を選び、隣接面の中間を雲の境界とします。すべて20%未満なら最大雲量の面を使います。登山の可否をこの表示だけで判断しないでください。
+              毎時値の間は風を東西・南北成分に分けて補間します。雲量20%以上が連続する範囲を1層とし、全て20%未満なら最大雲量を基準にします。湿度による霞みと雲の濃さ、降水量と降雪量による雨・雪の粒は描画上の推定です。登山の可否をこの表示だけで判断しないでください。
             </p>
           </>
         )}

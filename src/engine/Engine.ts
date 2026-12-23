@@ -11,6 +11,7 @@ import { shadeTerrain } from './clouds/CloudShadow'
 import { FrameMeter } from './performance/FrameMeter'
 import { useSimulation, type Quality } from '../stores/simulation'
 import { PeakLabels } from './PeakLabels'
+import { verticalSample } from '../weather/cloudLayer'
 
 const views = ['aerial', 'summit', 'hotaka', 'sea', 'valley'] as const
 const { getState, setState } = useSimulation
@@ -84,6 +85,7 @@ export class Engine {
       const camera = new PerspectiveCamera(46, innerWidth / innerHeight, 0.7, 90000)
       const sun = new SunController(scene, size)
       const weather = new WeatherRenderer()
+      this.cleanup.push(() => weather.dispose())
       const meter = new FrameMeter(renderer)
       const resolution = new CloudResolution()
       this.cleanup.push(() => sun.dispose())
@@ -163,13 +165,14 @@ export class Engine {
         if (moving) previousMotion = now
         const interactive = now - previousMotion < 160 && previousMotion > 0
         const level = interactive ? (quality === 'high' ? 'medium' : 'low') : quality
+        const profile = state.mock ? null : state.forecast.profile
         const desired = weather.update(
           state.mock ? state.clouds : (state.forecast.layer ?? noClouds),
           dt,
           level,
           state.cloudShadows,
-          // Keep the same noise phase when an hourly refresh shifts the forecast window.
-          state.mock ? undefined : state.minutes * 60,
+          profile,
+          state.mock ? 0 : state.forecast.index,
         )
         const scale = Math.max(
           1 / Math.max(1, Math.min(canvas.width, canvas.height)),
@@ -182,7 +185,22 @@ export class Engine {
         wasPending = pending
         sun.update(date, state.minutes, state.terrainShadows, camera.position, shadowDirty)
         shadowDirty = false
-        pipeline.atmosphere.haze.value = state.haze
+        const sample = state.forecast.sample
+        if (profile && sample) {
+          const { humidity, windX, windZ } = verticalSample(profile, camera.position.y)
+          pipeline.atmosphere.haze.value = humidity === null ? 1 : 0.55 + 1.6 * (humidity / 100) ** 3
+          pipeline.precipitation.update(
+            sample.precipitationMm,
+            sample.snowfallCm,
+            state.forecast.index * 2,
+            profile.layers.at(-1)?.top ?? profile.top,
+            windX,
+            windZ,
+          )
+        } else {
+          pipeline.atmosphere.haze.value = state.haze
+          pipeline.precipitation.update(null, null, 0, 0, 0, 0)
+        }
         pipeline.atmosphere.refinement.value = level === 'low' ? 0 : level === 'medium' ? 0.7 : 1
         pipeline.mode.value =
           state.visualization === 'depth' ? 1 : state.visualization === 'density' ? 2 : 0

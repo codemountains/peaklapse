@@ -3,12 +3,13 @@ Peaklapse | 気象データの出典
 Weather by Open-Meteo https://open-meteo.com/
 気象庁（JMA）MSM https://open-meteo.com/en/docs/jma-api
 米国海洋大気庁（NOAA NCEP）GFS https://open-meteo.com/en/docs/gfs-api
+欧州中期予報センター（ECMWF）IFS 0.25° Open-Data https://open-meteo.com/en/docs/ecmwf-api
 
 Open-Meteo の API データは Creative Commons Attribution 4.0 International（CC BY 4.0）で提供されています。
 https://open-meteo.com/en/licence
 https://creativecommons.org/licenses/by/4.0/
 
-Peaklapse は槍ヶ岳1地点の気圧面ごとの予報値を加工し、代表する雲層の高度範囲を推定しています。雲の配置と形はノイズを用いた描画表現です。
+Peaklapse は槍ヶ岳1地点の予報値を時刻と高度に応じて補間し、雲の層や動き、霞みを推定しています。雲の配置と形はノイズで生成し、雨・雪の粒は1時間ごとの降水量・降雪量に応じて描画しています。
 無料 API の利用は非商用に限られます。商用利用前に Open-Meteo の利用規約と契約プランを確認してください。
 https://open-meteo.com/en/terms
 https://open-meteo.com/en/pricing

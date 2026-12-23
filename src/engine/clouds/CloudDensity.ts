@@ -10,7 +10,9 @@ export function heightFraction(w: WeatherRenderer, p: Node<'vec3'>) {
 /** All samplers within divergent ray loops use an explicit mip level. */
 export function cloudDensity(w: WeatherRenderer, maps: CloudNoise, p: Node<'vec3'>, detail: boolean) {
   const h = heightFraction(w, p)
-  const u = p.sub(w.drift)
+  const slice = texture(w.column, vec2(h, 0.5), 0)
+  const coverage = w.coverage.mul(slice.r)
+  const u = p.sub(w.drift).sub(vec3(slice.b, 0, slice.a))
   const weather = texture(maps.weather, u.xz.div(23500).add(vec2(0.25, 0.06)), 0).r
   const shear = vec3(h.mul(0.056), w.evolution, h.mul(0.028))
   const mass = texture3D(maps.base, u.div(vec3(4100, 2630, 3970)).add(shear), 0).r
@@ -18,7 +20,7 @@ export function cloudDensity(w: WeatherRenderer, maps: CloudNoise, p: Node<'vec3
   const shape = mass.mul(0.76).add(smaller.mul(0.34)).sub(0.05)
   const profile = h.sub(0.45).pow2().mul(1.42)
   const macro = shape.mul(0.64).add(weather.mul(0.36)).sub(profile)
-  const threshold = float(0.751).sub(w.coverage.mul(0.55))
+  const threshold = float(0.751).sub(coverage.mul(0.55))
   let field = macro.sub(threshold)
   if (detail) {
     const turbulence = texture3D(maps.detail, u.zxy.div(610).sub(shear.mul(2)), 0).r
@@ -29,5 +31,6 @@ export function cloudDensity(w: WeatherRenderer, maps: CloudNoise, p: Node<'vec3
   return clamp(field.mul(3.45), 0, 1)
     .mul(edge)
     .mul(w.density)
-    .mul(smoothstep(0, 0.16, w.coverage))
+    .mul(slice.g)
+    .mul(smoothstep(0, 0.16, coverage))
 }

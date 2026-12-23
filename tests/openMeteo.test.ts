@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OpenMeteoWeatherProvider } from '../src/weather/openMeteo'
 import { yari } from '../src/utils/geo'
+import ifs from './fixtures/ecmwf_ifs.json'
 import gfs from './fixtures/gfs.json'
 import msm from './fixtures/jma_msm.json'
 
@@ -20,6 +21,7 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
   it.each([
     ['jma_msm', 'jma_msm', msm],
     ['gfs', 'gfs_global', gfs],
+    ['ecmwf_ifs', 'ecmwf_ifs025', ifs],
   ] as const)(
     '%s のみで日付をまたぐ24時間を取得し、出所・対象時刻・原データを保持する',
     async (model, id, fixture) => {
@@ -57,8 +59,10 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
           shortwaveWm2: columns.shortwave_radiation[i],
           layer: null,
         })
-        expect(hour.levels.map((level) => level.pressureHPa)).toEqual([850, 800, 700, 600, 500])
-        expect(hour.levels[2]).toEqual({
+        expect(hour.levels.map((level) => level.pressureHPa)).toEqual(
+          model === 'ecmwf_ifs' ? [850, 700, 600, 500] : [850, 800, 700, 600, 500],
+        )
+        expect(hour.levels.find((level) => level.pressureHPa === 700)).toEqual({
           pressureHPa: 700,
           geopotentialHeightM: columns.geopotential_height_700hPa[i],
           cloudCoverPct: columns.cloud_cover_700hPa[i],
@@ -70,6 +74,16 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
       })
     },
   )
+
+  it('IFS の未提供の 800 hPa と、一時的に欠損した 700 hPa を区別する', async () => {
+    const hourly = { ...ifs.hourly, cloud_cover_700hPa: undefined }
+    const request = serve({ ...ifs, hourly })
+    const { hours } = await provider.load('ecmwf_ifs', start, signal)
+    const fields = new URL(String(request.mock.calls[0][0])).searchParams.get('hourly')
+    expect(fields).not.toContain('_800hPa')
+    expect(fields).toContain('cloud_cover_700hPa')
+    expect(hours[0].levels[1]).toMatchObject({ pressureHPa: 700, cloudCoverPct: null })
+  })
 
   it('欠損した列と値を null として保持し、別モデルや別の時間の値で埋めない', async () => {
     const hourly = {

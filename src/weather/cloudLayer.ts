@@ -1,5 +1,6 @@
 import type { CloudSettings, PressureLevel } from './index'
-import { pressureLevels } from './openMeteo'
+import { modelPressureLevels, type ForecastModel } from './openMeteo'
+import { windVector } from './interpolate'
 import { peaks } from '../utils/geo'
 
 const summitM = peaks.find((peak) => peak.name === '槍ヶ岳')!.elevation
@@ -9,55 +10,124 @@ export interface ForecastLayer extends CloudSettings {
   sampleHeightM: number
 }
 
-/** Draw one representative layer. The bounds are estimates, not cloud observations. */
-export function estimateClouds(levels: readonly PressureLevel[]): ForecastLayer | null {
-  const profile: { height: number; cover: number; level: PressureLevel }[] = []
-  for (const pressure of pressureLevels) {
-    const level = levels.find((item) => item.pressureHPa === pressure)
-    if (!level) return null
-    const { geopotentialHeightM: height, cloudCoverPct: cover } = level
-    // A missing level could conceal either a cloud or a gap between two layers.
-    if (height === null || !Number.isFinite(height) || height <= (profile.at(-1)?.height ?? 0))
-      return null
-    if (cover === null || !Number.isFinite(cover) || cover < 0 || cover > 100) return null
-    profile.push({ height, cover, level })
-  }
-  const last = profile.length - 1
-  if (profile[0].height > summitM || profile[last].height < summitM) return null
+interface Band {
+  pressureHPa: number
+  height: number
+  cover: number
+  humidity: number | null
+  driftX: number
+  driftZ: number
+  wind: { x: number; z: number }
+  level: PressureLevel
+}
 
-  // Ignore traces when choosing between layers, but preserve weak cloud if that's all there is.
-  const threshold = Math.min(20, Math.max(...profile.map((item) => item.cover)))
-  let nearest = -1
-  let distance = Infinity
-  for (const [i, { height, cover }] of profile.entries()) {
-    const delta = Math.abs(height - summitM)
-    if (cover >= threshold && delta < distance) {
-      nearest = i
-      distance = delta
+export interface CloudProfile {
+  bands: Band[]
+  base: number
+  top: number
+  peakCover: number
+  layers: ForecastLayer[]
+  representative: ForecastLayer
+}
+
+/** Group adjacent cloudy samples for the UI. The renderer still uses every
+ * pressure surface, including samples within a continuous cloud bank. */
+export function estimateProfile(
+  levels: readonly PressureLevel[],
+  model: ForecastModel,
+  offsets?: readonly { x: number; z: number }[],
+): CloudProfile | null {
+  const bands: Band[] = []
+  for (const pressureHPa of modelPressureLevels(model)) {
+    const index = levels.findIndex((l) => l.pressureHPa === pressureHPa)
+    const level = levels[index]
+    const wind = level && windVector(level)
+    if (!wind) return null
+    const { geopotentialHeightM: height, cloudCoverPct: cover, relativeHumidityPct: humidity } = level
+    if (height === null || !Number.isFinite(height) || height <= (bands.at(-1)?.height ?? 0)) return null
+    if (cover === null || !Number.isFinite(cover) || cover < 0 || cover > 100) return null
+    bands.push({
+      pressureHPa,
+      height,
+      cover,
+      humidity,
+      wind,
+      level,
+      driftX: offsets?.[index]?.x ?? 0,
+      driftZ: offsets?.[index]?.z ?? 0,
+    })
+  }
+  const last = bands.length - 1
+  if (bands[0].height > summitM || bands[last].height < summitM) return null
+  const halfGap = (i: number) => (bands[i + 1].height - bands[i].height) / 2
+  const bottom = (i: number) => Math.max(0, bands[i].height - halfGap(Math.max(0, i - 1)))
+  const top = (i: number) => bands[i].height + halfGap(Math.min(i, last - 1))
+  const peakCover = Math.max(...bands.map((b) => b.cover))
+  const threshold = Math.min(20, peakCover)
+  const layers: ForecastLayer[] = []
+  const distance = (i: number) => Math.abs(bands[i].height - summitM)
+  const describe = (first: number, end: number, nearest: number): ForecastLayer => {
+    const b = bands[nearest]
+    return {
+      base: bottom(first),
+      top: top(end),
+      pressureHPa: b.pressureHPa,
+      sampleHeightM: b.height,
+      coverage: b.cover,
+      windDirection: b.level.windFromDeg!,
+      windSpeed: b.level.windSpeedMs!,
+      density: 1,
     }
   }
-  const { cover, level } = profile[nearest]
-  const { windFromDeg, windSpeedMs } = level
-  if (windFromDeg === null || !Number.isFinite(windFromDeg) || windFromDeg < 0 || windFromDeg > 360)
-    return null
-  if (windSpeedMs === null || !Number.isFinite(windSpeedMs) || windSpeedMs < 0) return null
-
-  // Stop at gaps. Extend the outermost samples by half their local spacing.
-  let low = nearest
-  let high = nearest
-  if (cover > 0) {
-    while (low > 0 && profile[low - 1].cover >= threshold) low--
-    while (high < last && profile[high + 1].cover >= threshold) high++
+  let nearest = 0
+  for (let i = 0; i <= last; i++) {
+    if (distance(i) < distance(nearest)) nearest = i
+    if (!peakCover || bands[i].cover < threshold) continue
+    const first = i
+    let middle = i
+    while (i < last && bands[i + 1].cover >= threshold) {
+      i++
+      if (distance(i) < distance(middle)) middle = i
+    }
+    layers.push(describe(first, i, middle))
   }
-  const halfGap = (i: number) => (profile[i + 1].height - profile[i].height) / 2
+  const representative = layers.length
+    ? layers.reduce((a, b) =>
+        Math.abs(b.sampleHeightM - summitM) < Math.abs(a.sampleHeightM - summitM) ? b : a,
+      )
+    : describe(nearest, nearest, nearest)
+  return { bands, layers, representative, base: bottom(0), top: top(last), peakCover }
+}
+
+// Smooth, bounded interpolation between actual geopotential heights. Leave
+// a plateau around each sample so a dry band between decks stays clear.
+export function verticalSample(profile: CloudProfile, height: number) {
+  const { bands } = profile
+  let i = 0
+  while (i < bands.length - 2 && bands[i + 1].height < height) i++
+  const a = bands[i],
+    b = bands[i + 1]
+  const t = Math.max(0, Math.min(1, (height - a.height) / (b.height - a.height)))
+  const f = Math.max(0, Math.min(1, (t - 0.22) / 0.56))
+  const mix = (x: number, y: number, k = t) => x + (y - x) * k
+  const cover = mix(a.cover, b.cover, f * f * (3 - 2 * f))
+  // Clear air should not drag the edge of a deck along with a distant jet.
+  // Interpolate accumulated displacement in proportion to cloud cover.
+  const weight = (1 - t) * a.cover + t * b.cover
+  const drift = weight > 0 ? (t * b.cover) / weight : t
   return {
-    pressureHPa: level.pressureHPa,
-    sampleHeightM: profile[nearest].height,
-    base: Math.max(0, profile[low].height - halfGap(Math.max(0, low - 1))),
-    top: profile[high].height + halfGap(Math.min(last - 1, high)),
-    coverage: cover,
-    windDirection: windFromDeg,
-    windSpeed: windSpeedMs,
-    density: 1,
+    cover: height < profile.base || height > profile.top ? 0 : cover,
+    humidity:
+      a.humidity === null || b.humidity === null
+        ? t === 0
+          ? a.humidity
+          : t === 1
+            ? b.humidity
+            : null
+        : mix(a.humidity, b.humidity),
+    windX: mix(a.wind.x, b.wind.x),
+    windZ: mix(a.wind.z, b.wind.z),
+    x: mix(a.driftX, b.driftX, drift),
+    z: mix(a.driftZ, b.driftZ, drift),
   }
 }

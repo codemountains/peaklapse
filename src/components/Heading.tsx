@@ -7,7 +7,7 @@ export function Heading() {
   const date = useSimulation((s) => s.date)
   const minutes = useSimulation((s) => s.minutes)
   const mock = useSimulation((s) => s.mock)
-  const { model, series, layer } = useSimulation((s) => s.forecast)
+  const { model, series, layer, profile, index, sample } = useSimulation((s) => s.forecast)
   return (
     <header className="peak-heading absolute">
       <div className="flex items-center">
@@ -45,12 +45,23 @@ export function Heading() {
             <div className="flex items-center">
               <span>海抜 {Math.round(layer.sampleHeightM).toLocaleString('ja-JP')} m</span>
               <Cloud size={15} aria-label="代表面の雲量" />
-              <b>{layer.coverage}%</b>
+              <b>{Math.round(layer.coverage)}%</b>
               <Wind size={15} aria-label="代表面の風速" />
               <b>{layer.windSpeed.toFixed(1)} m/s</b>
             </div>
           )}
-          <p>1地点の推定表示 · {jstStamp(series.fetchedAt)} 取得</p>
+          {profile && sample && (
+            <div className="forecast-kind">
+              {profile.layers.length ? `推定雲層 ${profile.layers.length} 層` : '雲層なし'}
+              {sample.precipitationMm !== null &&
+                sample.precipitationMm > 0 &&
+                ` · 降水 ${sample.precipitationMm} mm`}
+              {sample.snowfallCm !== null && sample.snowfallCm > 0 && ` · 雪 ${sample.snowfallCm} cm`}
+            </div>
+          )}
+          <p>
+            {Number.isInteger(index) ? '1地点の予報' : '時刻補間'} · {jstStamp(series.fetchedAt)} 取得
+          </p>
         </div>
       )}
     </header>

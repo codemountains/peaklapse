@@ -7,6 +7,7 @@ import { RenderPipeline, type WebGPURenderer, type Scene, type PerspectiveCamera
 import { Fn, pass, vec3, vec4, uniform } from 'three/tsl'
 import { CameraRay } from './nodes/CameraRay'
 import { AtmosphereRenderer } from './atmosphere/AtmosphereRenderer'
+import { Precipitation } from './atmosphere/Precipitation'
 import type { SunController } from './atmosphere/SunController'
 
 export class LandscapePipeline {
@@ -15,6 +16,7 @@ export class LandscapePipeline {
   readonly mode = uniform(0)
   readonly viewer = new CameraRay()
   readonly atmosphere: AtmosphereRenderer
+  readonly precipitation = new Precipitation()
   private readonly pipeline: RenderPipeline
   private readonly terrain: ReturnType<typeof pass>
   constructor(
@@ -37,7 +39,13 @@ export class LandscapePipeline {
         const meters = viewZ.negate().div(cosine)
         const field = resolveClouds(clouds.buffer, terrain, this.resolution)
         const landscape = atmosphere.air(dir, meters, color.rgb)
-        const hdr = field.rgb.add(landscape.mul(field.a))
+        const hdr = this.precipitation.apply(
+          field.rgb.add(landscape.mul(field.a)),
+          this.viewer.origin,
+          dir,
+          meters,
+          light.day,
+        )
         const depth = vec3(meters.mul(0.00024).exp().reciprocal())
         const fog = vec3(field.a.oneMinus())
         return vec4(this.mode.equal(1).select(depth, this.mode.equal(2).select(fog, hdr)), 1)

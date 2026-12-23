@@ -45,8 +45,8 @@ export function usePlayback() {
     let remainder = 0
     let handle: number
     function tick(now: number) {
-      // One forecast sample every two seconds. Demo ticks in minutes.
-      remainder += Math.max(0, now - last) * (mock ? 0.03 : 0.0005)
+      // Thirty simulated minutes a second, also for interpolated forecasts.
+      remainder += Math.max(0, now - last) * 0.03
       last = now
       const whole = Math.floor(remainder)
       if (whole > 0) {
@@ -54,7 +54,7 @@ export function usePlayback() {
         const state = useSimulation.getState()
         if (state.playing) {
           if (state.mock) state.advance(whole)
-          else state.selectHour(state.forecast.index + whole, true)
+          else state.selectHour(state.forecast.index + whole / 60, true)
         }
       }
       handle = requestAnimationFrame(tick)
