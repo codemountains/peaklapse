@@ -1,7 +1,8 @@
-import { DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat, Vector3 } from 'three/webgpu'
+import { Data3DTexture, DataUtils, HalfFloatType, LinearFilter, Vector2, Vector3 } from 'three/webgpu'
 import { uniform } from 'three/tsl'
 import type { CloudSettings } from '../../weather'
-import { verticalSample, type CloudProfile } from '../../weather/cloudLayer'
+import { verticalSample } from '../../weather/cloudLayer'
+import { neighbours, type WeatherField } from '../../weather/spatial'
 import type { Quality } from '../../stores/simulation'
 
 export const qualityLevels = {
@@ -10,16 +11,25 @@ export const qualityLevels = {
   high: { scale: 0.8, steps: 64, light: 6, shadow: 5 },
 }
 
-const samples = 256
+// In texture order: altitude, east, south. 20 east-west intervals accommodate
+// both quarters (MSM) and the observed 3:2 spacing of the two GFS intervals.
+// The texture is a resampling of the forecast, not extra forecast points.
+const heights = 128,
+  east = 21,
+  south = 9
+const stride = heights * 4
 
-// One short vertical lookup shared by cloud rays, light rays and terrain shadows.
-// A single pass over the volume keeps the step budget independent of layer count.
 export class WeatherRenderer {
-  private last?: CloudProfile | null
-  private readonly data = new Uint16Array(samples * 4)
-  readonly column = new DataTexture(this.data, samples, 1, RGBAFormat, HalfFloatType)
+  private last?: WeatherField | null
+  private readonly data = new Uint16Array(stride * east * south)
+  private columns = new Float32Array(0)
+  readonly volume = new Data3DTexture(this.data, heights, east, south)
+  readonly origin = uniform(new Vector2())
+  readonly scale = uniform(new Vector2())
   readonly base = uniform(1200)
   readonly depth = uniform(1200)
+  readonly lower = uniform(1200)
+  readonly upper = uniform(2400)
   readonly coverage = uniform(0.9)
   readonly density = uniform(1)
   readonly drift = uniform(new Vector3())
@@ -29,26 +39,80 @@ export class WeatherRenderer {
   readonly shadowSteps = uniform(2)
 
   constructor() {
-    this.column.minFilter = this.column.magFilter = LinearFilter
-    this.column.needsUpdate = true
+    this.volume.type = HalfFloatType
+    this.volume.minFilter = this.volume.magFilter = LinearFilter
   }
 
-  private fill(profile: CloudProfile | null) {
-    if (this.last === profile) return
-    this.last = profile
-    const half = DataUtils.toHalfFloat
-    for (let i = 0; i < samples; i++) {
-      const slice =
-        profile &&
-        verticalSample(profile, profile.base + ((profile.top - profile.base) * (i + 0.5)) / samples)
-      // R = fraction of maximum cover, G = humidity scaling (neutral when missing).
-      // BA = integrated horizontal displacement in metres.
-      this.data[i * 4] = half(profile && slice ? slice.cover / (profile.peakCover || 1) : 1)
-      this.data[i * 4 + 1] = half(slice?.humidity == null ? 1 : 0.65 + (0.5 * slice.humidity) / 100)
-      this.data[i * 4 + 2] = half(slice?.x ?? 0)
-      this.data[i * 4 + 3] = half(slice?.z ?? 0)
+  private fill(field: WeatherField | null) {
+    if (this.last === field) return
+    this.last = field
+    this.volume.needsUpdate = true
+    if (!field) {
+      // Neutral multiplier for the developer's homogeneous mock.
+      const one = DataUtils.toHalfFloat(1)
+      this.data.fill(0)
+      for (let i = 0; i < this.data.length; i += 4) this.data[i] = this.data[i + 1] = one
+      return
     }
-    this.column.needsUpdate = true
+    const width = field.east - field.west
+    const length = field.south - field.north
+    this.scale.value.set(
+      width ? (east - 1) / (east * width) : 0,
+      length ? (south - 1) / (south * length) : 0,
+    )
+    this.origin.value.set(
+      0.5 / east - field.west * this.scale.value.x,
+      0.5 / south - field.north * this.scale.value.y,
+    )
+
+    // Sample each actual column only once on common MSL heights. Premultiply
+    // displacement by cover so dry neighbours cannot drag a cloudy edge.
+    const cells = field.rows.flat()
+    if (this.columns.length < cells.length * stride)
+      this.columns = new Float32Array(cells.length * stride)
+    const columns = this.columns
+    let first = heights,
+      last = -1
+    for (const [j, { profile }] of cells.entries()) {
+      for (let i = 0; i < heights; i++) {
+        const y = field.base + ((field.top - field.base) * (i + 0.5)) / heights
+        const slice = verticalSample(profile, y)
+        const ratio = slice.cover / (field.peakCover || 1)
+        if (ratio > 0) {
+          first = Math.min(first, i)
+          last = Math.max(last, i)
+        }
+        const k = j * stride + i * 4
+        columns[k] = ratio
+        columns[k + 1] = slice.humidity === null ? 1 : 0.65 + 0.005 * slice.humidity
+        columns[k + 2] = ratio * slice.x
+        columns[k + 3] = ratio * slice.z
+      }
+    }
+    // Restrict the ray budget to the union of occupied heights. A half texel
+    // on either side of the outer slices preserves trilinear interpolation.
+    const step = (field.top - field.base) / heights
+    this.lower.value = last < 0 ? field.base : field.base + Math.max(0, first - 0.5) * step
+    this.upper.value = last < 0 ? field.top : field.base + Math.min(heights, last + 1.5) * step
+    // Trilinear filtering in the shader then needs only one 3D lookup, also
+    // for self-shadowing and terrain shadows. Clamp-to-edge outside the area.
+    for (let r = 0; r < south; r++) {
+      const z = field.north + (length * r) / (south - 1)
+      for (let c = 0; c < east; c++) {
+        const x = field.west + (width * c) / (east - 1)
+        const weights = neighbours(field, x, z).map(({ cell, weight }) => ({
+          offset: cells.indexOf(cell) * stride,
+          weight,
+        }))
+        const start = (r * east + c) * stride
+        for (let k = 0; k < stride; k++) {
+          let value = 0
+          for (let j = 0; j < weights.length; j++)
+            value += columns[weights[j].offset + k] * weights[j].weight
+          this.data[start + k] = DataUtils.toHalfFloat(value)
+        }
+      }
+    }
   }
 
   update(
@@ -56,21 +120,23 @@ export class WeatherRenderer {
     dt: number,
     quality: Quality,
     shadow: boolean,
-    profile: CloudProfile | null = null,
+    field: WeatherField | null = null,
     elapsedHours = 0,
   ) {
     const { base, top, coverage, density, windDirection, windSpeed } = settings
-    const reset = this.last && !profile
-    this.fill(profile)
-    this.base.value = profile?.base ?? base
-    this.depth.value = Math.max(1, (profile?.top ?? top) - this.base.value)
-    this.coverage.value = (profile?.peakCover ?? coverage) / 100
-    this.density.value = density
-    if (profile || reset) {
+    const reset = this.last && !field
+    this.fill(field)
+    this.base.value = field?.base ?? base
+    this.depth.value = Math.max(1, (field?.top ?? top) - this.base.value)
+    this.coverage.value = (field?.peakCover ?? coverage) / 100
+    this.density.value = field ? 1 : density
+    if (field || reset) {
       this.drift.value.set(0, 0, 0)
       this.evolution.value = elapsedHours * 0.09
     }
-    if (!profile) {
+    if (!field) {
+      this.lower.value = base
+      this.upper.value = top
       const angle = (windDirection * Math.PI) / 180
       this.drift.value.x -= dt * windSpeed * Math.sin(angle)
       this.drift.value.z += dt * windSpeed * Math.cos(angle)
@@ -84,6 +150,6 @@ export class WeatherRenderer {
   }
 
   dispose() {
-    this.column.dispose()
+    this.volume.dispose()
   }
 }

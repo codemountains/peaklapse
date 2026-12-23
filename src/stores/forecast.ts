@@ -1,11 +1,11 @@
-import { estimateProfile, type CloudProfile, type ForecastLayer } from '../weather/cloudLayer'
-import { sampleForecast, windOffsets } from '../weather/interpolate'
+import type { CloudProfile, ForecastLayer } from '../weather/cloudLayer'
+import { cellAt, weatherField, type ForecastCell, type WeatherField } from '../weather/spatial'
 import {
   OpenMeteoWeatherProvider,
   FORECAST_HOURS,
   HOUR,
   type ForecastModel,
-  type ForecastSeries,
+  type ForecastRegion,
 } from '../weather/openMeteo'
 
 export { HOUR }
@@ -14,10 +14,11 @@ export const models = { jma_msm: 'JMA MSM', gfs: 'NOAA GFS', ecmwf_ifs: 'ECMWF I
   ForecastModel,
   string
 >
+export const spacingKm = { jma_msm: 11, gfs: 25, ecmwf_ifs: 25 } satisfies Record<ForecastModel, number>
 export const resolution = {
-  jma_msm: '0.1° · 約11 km · 3時間',
-  gfs: '0.25° · 約25 km · 1時間',
-  ecmwf_ifs: '0.25° · 約25 km · 3時間',
+  jma_msm: `0.1° · 約${spacingKm.jma_msm} km · 3時間`,
+  gfs: `0.25° · 約${spacingKm.gfs} km · 1時間`,
+  ecmwf_ifs: `0.25° · 約${spacingKm.ecmwf_ifs} km · 3時間`,
 } satisfies Record<ForecastModel, string>
 
 export function currentHour() {
@@ -36,8 +37,10 @@ export interface ForecastWindow {
   model: ForecastModel
   startMs: number
   index: number
-  series: ForecastSeries | null
-  sample: ForecastSeries['hours'][number] | null
+  series: ForecastRegion | null
+  cells: ForecastCell[]
+  field: WeatherField | null
+  sample: ForecastCell['sample'] | null
   profile: CloudProfile | null
   layer: ForecastLayer | null
   error: string | null
@@ -47,19 +50,23 @@ export function forecastFrame(
   model: ForecastModel,
   startMs: number,
   index: number,
-  series: ForecastSeries | null = null,
+  series: ForecastRegion | null = null,
 ) {
   // Round once to the displayed minute so direct selection and playback agree.
   const minute = Math.round(index * 60)
   index = minute / 60
-  const sample = series ? sampleForecast(series, index) : null
-  const profile =
-    series && sample ? estimateProfile(sample.levels, model, windOffsets(series, index)) : null
+  const cells = series?.cells.map((cell) => cellAt(cell, index)) ?? []
+  // HUD numbers always refer to the grid point returned for Yari. A partial
+  // outage there need not stop rendering the surrounding mountain range.
+  const sample = cells[0]?.sample ?? null
+  const profile = cells[0]?.profile ?? null
   const forecast: ForecastWindow = {
     model,
     startMs,
     index,
     series,
+    cells,
+    field: weatherField(cells),
     sample,
     profile,
     layer: profile?.representative ?? null,
@@ -72,7 +79,7 @@ export function forecastFrame(
 // responses are cached. Selecting a different model cancels an unfinished request.
 export class ForecastLoader {
   private readonly provider = new OpenMeteoWeatherProvider()
-  private readonly cache = new Map<ForecastModel, ForecastSeries>()
+  private readonly cache = new Map<ForecastModel, ForecastRegion>()
   private active?: AbortController
 
   cancel() {
@@ -94,13 +101,13 @@ export class ForecastLoader {
   async fetch(
     model: ForecastModel,
     startMs: number,
-    receive: (result: ForecastSeries | string) => void,
+    receive: (result: ForecastRegion | string) => void,
   ) {
     this.cache.delete(model)
     const controller = new AbortController()
     this.active = controller
     const timeout = setTimeout(() => controller.abort(), 15_000)
-    let result: ForecastSeries | string
+    let result: ForecastRegion | string
     try {
       const series = await this.provider.load(model, startMs, controller.signal)
       if (controller !== this.active) return

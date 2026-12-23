@@ -66,6 +66,16 @@
 .forecast-summary svg:nth-of-type(2) { margin-left: 10px; }
 .forecast-kind { font-size: 11px; margin-top: 4px; }
 .forecast-summary p { margin-top: 5px; font-size: 11px; }
+.peak-ui .distribution-button {
+  pointer-events: auto;
+  margin-top: 9px;
+  padding: 7px 11px;
+  gap: 7px;
+  font-size: 11px;
+  border-radius: 12px;
+  background: rgb(15 25 42 / 63%);
+}
+.distribution-button[aria-expanded=true], .distribution-button em { color: var(--light); font-style: normal; }
 .peak-heading:has(.forecast-summary)::before {
   background: radial-gradient(ellipse farthest-side at top left, #081427a6 5%, #08142763 58%, transparent);
 }
@@ -327,6 +337,36 @@
   filter: grayscale(1) brightness(.55);
 }
 .forecast-details tr { border-bottom: 1px solid var(--line); line-height: 1.9; }
+.distribution { font-size: 11px; color: var(--haze); }
+.distribution h2, .distribution button { color: var(--snow); }
+.pressure-tabs { margin: 10px 0; gap: 2px; padding: 3px; border-radius: 10px; align-items: center; background: var(--frost); }
+.pressure-tabs button { flex: 1; font-size: 12px; height: 30px; border-radius: 7px; }
+.pressure-tabs button[aria-pressed=true] { color: var(--light); background: #ffdfaa1e; }
+.pressure-tabs span { margin-inline: 5px; }
+.distribution-map {
+  position: relative;
+  margin: 30px 26px;
+  height: 190px;
+}
+.distribution-map button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 8px;
+  border: 1px solid #fff2;
+  width: 21%;
+  max-width: 49px;
+  height: 42px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  font-weight: 600;
+  text-shadow: 0 1px 3px #0009;
+}
+.distribution-map button[aria-pressed=true] { border: 2px solid var(--light); color: var(--light); }
+.distribution-map button:hover, .pressure-tabs button:hover, .distribution-button:hover { box-shadow: inset 0 0 0 1px #fff8; }
+.distribution-reading { padding: 9px 0; margin-bottom: 7px; border-block: 1px solid var(--line); }
+.distribution-reading strong { display: block; font-size: 13px; color: var(--snow); margin-top: 3px; }
+.distribution p { line-height: 1.65; }
 .metrics dt { font-size: 12px; color: var(--haze); }
 .metrics div { padding-block: 3px; }
 .engine-status {

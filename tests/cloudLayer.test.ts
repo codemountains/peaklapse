@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { WeatherRenderer } from '../src/engine/clouds/WeatherRenderer'
 import { preset, type PressureLevel } from '../src/weather'
 import { estimateProfile } from '../src/weather/cloudLayer'
+import { weatherField } from '../src/weather/spatial'
 
 function estimateClouds(levels: PressureLevel[]) {
   return estimateProfile(levels, 'jma_msm')?.representative ?? null
@@ -90,14 +91,32 @@ it('同じ高度別の風と時刻で同じGPU入力を再現し、モックに�
     'jma_msm',
     [0, 1, 2, 3, 4].map((i) => ({ x: i * 100, z: -50 * i })),
   )!
-  const snapshot = () => Array.from(weather.column.image.data!)
-  weather.update(layers.representative, 0.02, 'high', true, layers, 1)
+  const field = weatherField([
+    {
+      x: 0,
+      z: 0,
+      profile: layers,
+      sample: {
+        lat: 36.35,
+        lon: 137.625,
+        validAt: '2026-12-23T13:00Z',
+        model: 'jma_msm',
+        levels: layers.bands.map((b) => b.level),
+        layer: null,
+        precipitationMm: null,
+        snowfallCm: null,
+        shortwaveWm2: null,
+      },
+    },
+  ])
+  const snapshot = () => weather.volume.image.data!.slice()
+  weather.update(layers.representative, 0.02, 'high', true, field, 1)
   const data = snapshot()
   const evolution = weather.evolution.value
   weather.update(west, 0.1, 'high', true)
   expect(weather.drift.value.x).toBeCloseTo(0.8)
   expect(snapshot()).not.toEqual(data)
-  weather.update(layers.representative, 0.1, 'low', false, layers, 1)
+  weather.update(layers.representative, 0.1, 'low', false, field, 1)
   expect(snapshot()).toEqual(data)
   expect(weather.evolution.value).toBe(evolution)
   expect(weather.drift.value.toArray()).toEqual([0, 0, 0])

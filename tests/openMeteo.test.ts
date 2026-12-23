@@ -34,14 +34,36 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
       expect(origin + pathname).toBe('https://api.open-meteo.com/v1/forecast')
       expect(options?.signal).toBe(signal)
       expect(Object.fromEntries(searchParams)).toMatchObject({
-        latitude: String(yari.lat),
-        longitude: String(yari.lon),
+        cell_selection: 'nearest',
         models: id,
         start_hour: '2026-12-23T13:00',
         end_hour: '2026-12-24T12:00',
         timezone: 'GMT',
         wind_speed_unit: 'ms',
       })
+      const lat = searchParams.get('latitude')!.split(',').map(Number)
+      const lon = searchParams.get('longitude')!.split(',').map(Number)
+      const width = model === 'jma_msm' ? 5 : 3
+      const latStep = model === 'jma_msm' ? 0.1 : 0.25
+      const lonStep = model === 'jma_msm' ? 0.125 : 0.25
+      expect(forecast.requested).toBe(width * width)
+      expect(lat).toHaveLength(forecast.requested)
+      expect(lon).toHaveLength(forecast.requested)
+      expect(searchParams.get('elevation')!.split(',')).toEqual(Array(forecast.requested).fill('nan'))
+      expect([lat[0], lon[0]]).toEqual([yari.lat, yari.lon])
+      const positions = new Set(lat.map((y, i) => `${y.toFixed(6)},${lon[i].toFixed(6)}`))
+      const radius = Math.floor(width / 2)
+      for (let y = -radius; y <= radius; y++) {
+        for (let x = -radius; x <= radius; x++) {
+          expect(
+            positions.has(
+              `${(yari.lat + y * latStep).toFixed(6)},${(yari.lon + x * lonStep).toFixed(6)}`,
+            ),
+          ).toBe(true)
+        }
+      }
+      expect(forecast.cells).toHaveLength(1)
+      expect(forecast.cells[0].hours).toBe(forecast.hours)
       const { time, ...columns } = fixture.hourly
       expect(searchParams.get('hourly')?.split(',').sort()).toEqual(Object.keys(columns).sort())
       expect(forecast.raw).toEqual(fixture)
@@ -51,7 +73,8 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
       expect(forecast.hours).toHaveLength(24)
       forecast.hours.forEach((hour, i) => {
         expect(hour).toMatchObject({
-          ...yari,
+          lat: fixture.latitude,
+          lon: fixture.longitude,
           model,
           validAt: time[i] + ':00.000Z',
           precipitationMm: columns.precipitation[i],
@@ -74,6 +97,53 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
       })
     },
   )
+
+  it('応答の実座標で同じ格子を1つに整理し、中心の予報を保持する', async () => {
+    const east = { ...msm, longitude: 137.75, location_id: 2 }
+    const missing = { ...msm, latitude: 36.25, hourly: { ...msm.hourly, cloud_cover_700hPa: undefined } }
+    serve([msm, { ...msm, location_id: 1 }, east, null, missing])
+    const region = await provider.load('jma_msm', start, signal)
+    expect(region.requested).toBe(25)
+    expect(region.cells).toHaveLength(3)
+    expect(region.missing).toBe(21)
+    expect(region.raw).toEqual(msm)
+    expect(region.raw).toBe(region.cells[0].raw)
+    expect(region.hours).toBe(region.cells[0].hours)
+    expect(region.cells[1].hours[23]).toMatchObject({ lat: 36.35, lon: 137.75 })
+    expect(region.cells[2].hours[0].levels[2].cloudCoverPct).toBeNull()
+    for (const cell of region.cells) expect(cell.fetchedAt).toBe(region.fetchedAt)
+  })
+
+  it('GFS の経度が不等間隔でも1リクエストで9格子を取得する', async () => {
+    const rows = [36.14058, 36.374878, 36.609177].flatMap((latitude) =>
+      [137.34375, 137.69531, 137.92969].map((longitude) => ({ ...gfs, latitude, longitude })),
+    )
+    const request = serve([gfs, ...rows.slice(0, 4), ...rows.slice(5)])
+    const { cells } = await provider.load('gfs', start, signal)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(cells).toHaveLength(9)
+    expect(cells.map((c) => c.hours[0].lon).slice(1, 4)).toEqual([137.34375, 137.69531, 137.92969])
+  })
+
+  it.each([
+    ['空配列', []],
+    ['要求数超過', Array(26).fill(msm)],
+    ['中心地点の欠落', [null, msm]],
+    ['中心地点の取り違え', [{ ...msm, location_id: 1 }]],
+    ['不明な座標', [msm, { ...msm, longitude: null }]],
+    ['範囲外の緯度', [msm, { ...msm, latitude: 37 }]],
+    ['範囲外の経度', [msm, { ...msm, longitude: 138 }]],
+    [
+      '時刻のずれ',
+      [
+        msm,
+        { ...msm, latitude: 36.25, hourly: { ...msm.hourly, time: [...msm.hourly.time].reverse() } },
+      ],
+    ],
+  ])('複数地点の%sを検出する', async (_, invalid) => {
+    serve(invalid)
+    await expect(provider.load('jma_msm', start, signal)).rejects.toThrow()
+  })
 
   it('IFS の未提供の 800 hPa と、一時的に欠損した 700 hPa を区別する', async () => {
     const hourly = { ...ifs.hourly, cloud_cover_700hPa: undefined }

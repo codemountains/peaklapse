@@ -60,8 +60,8 @@ export class CloudRenderer {
       // Avoid singularities for horizontal rays inside the layer. Clip against
       // view-Z projected onto the *ray*, including the corners of the image.
       const dy = dir.y.abs().lessThan(0.00001).select(float(0.00001), dir.y)
-      const d0 = w.base.sub(eye.y).div(dy)
-      const d1 = w.base.add(w.depth).sub(eye.y).div(dy)
+      const d0 = w.lower.sub(eye.y).div(dy)
+      const d1 = w.upper.sub(eye.y).div(dy)
       const start = min(d0, d1).max(0)
       // Dense cloud fields need fewer distant samples. For broken weather at
       // grazing incidence, taper to the atmosphere instead of undersampling
@@ -80,7 +80,7 @@ export class CloudRenderer {
         const horizon = atmosphere.sky(dir)
         const length = limit.sub(start)
         // Non-linear partition: spend extra samples close to a viewer in fog.
-        const bias = smoothstep(1500, 9000, length).mul(0.8)
+        const bias = smoothstep(1000, 5500, length)
         const inv = w.steps.reciprocal()
         Loop(int(w.steps), ({ i }) => {
           If(trans.lessThan(0.009), () => {

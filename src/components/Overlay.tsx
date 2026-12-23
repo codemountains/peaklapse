@@ -9,14 +9,15 @@ import { Presets } from './controls/Presets'
 import { Timeline } from './controls/Timeline'
 import { SettingsPanel } from './panels/SettingsPanel'
 import { DeveloperPanel } from './panels/DeveloperPanel'
+import { DistributionPanel } from './panels/DistributionPanel'
 import './overlay.css'
 
-type Popup = 'settings' | 'weather' | 'view' | null
+type Popup = 'settings' | 'weather' | 'view' | 'distribution' | null
 
 function ForecastStatus() {
   const mock = useSimulation((s) => s.mock)
-  const { layer, series, model, error } = useSimulation((s) => s.forecast)
-  if (mock || layer) return null
+  const { field, series, model, error } = useSimulation((s) => s.forecast)
+  if (mock || field) return null
   if (!series && !error)
     return (
       <div role="status" className="engine-status glass flex items-center gap-3">
@@ -82,6 +83,8 @@ export function Overlay() {
       else setHidden(false)
     }
     function outside(event: PointerEvent) {
+      // Keep the grid visible when scrubbing and moving the camera.
+      if (popup === 'distribution') return
       const scope = popup === 'settings' ? 'settings' : 'presets'
       if (popup && event.target instanceof Element && !event.target.closest(`[data-popup="${scope}"]`)) {
         setPopup(null)
@@ -98,7 +101,15 @@ export function Overlay() {
   const settings = popup === 'settings'
   return (
     <div className="peak-ui fixed inset-0 z-10 select-none pointer-events-none">
-      {!hidden && <Heading />}
+      {!hidden && (
+        <Heading
+          expanded={popup === 'distribution'}
+          onGrid={() => {
+            if (debug) closeDebug()
+            setPopup(popup === 'distribution' ? null : 'distribution')
+          }}
+        />
+      )}
       <Status />
       {ready &&
         (hidden ? (
@@ -132,6 +143,7 @@ export function Overlay() {
               />
             </div>
             {settings && <SettingsPanel close={() => setPopup(null)} />}
+            {popup === 'distribution' && <DistributionPanel close={() => setPopup(null)} />}
             {debug && <DeveloperPanel close={closeDebug} />}
           </>
         ))}

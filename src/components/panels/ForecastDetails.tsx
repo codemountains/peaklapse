@@ -7,12 +7,12 @@ const meters = (value: number) => Math.round(value).toLocaleString('ja-JP')
 const decimal = (n: number | null) => (n === null ? '—' : n.toFixed(1))
 
 export function ForecastDetails() {
-  const { series, index, layer, model, profile, sample } = useSimulation((s) => s.forecast)
+  const { series, index, layer, model, profile, sample, field, cells } = useSimulation((s) => s.forecast)
   const interpolated = !Number.isInteger(index)
   const end = series && Date.parse(series.hours[Math.ceil(index)].validAt)
   return (
     <div className="forecast-details">
-      <h3>{models[model]} · 槍ヶ岳</h3>
+      <h3>{models[model]} · 槍ヶ岳の最寄り格子</h3>
       <p>気圧面 {resolution[model]}</p>
       {sample && series && end !== null && (
         <>
@@ -46,7 +46,11 @@ export function ForecastDetails() {
               </p>
             </>
           ) : (
-            <p>データ不足のため描画できません。</p>
+            <p>
+              {field
+                ? '最寄り格子が欠損しているため周辺から推定します。'
+                : 'データ不足のため描画できません。'}
+            </p>
           )}
           <h4>
             降水・降雪（{jstStamp(end - HOUR)}〜{jstTime(japanTime(end).minutes || 1440)} の合計）
@@ -119,9 +123,15 @@ export function ForecastDetails() {
           </details>
         </>
       )}
+      {series && (
+        <h4>
+          山域の予報 · {series.requested}地点を要求、重複を除く{cells.length}格子中{field?.count ?? 0}
+          格子が有効
+        </h4>
+      )}
       <p>
-        対象は {modelPressureLevels(model).join('・')}{' '}
-        hPa。気圧面の間と毎時値の間を補間し、槍ヶ岳1地点の予報から周辺の空を推定します。実際の雲の位置や視界を示すものではありません。
+        {modelPressureLevels(model).join('・')} hPa の予報を格子間・高度間・時刻間で補間します。
+        地上の値は格子の平均標高に対応します。雲の形や位置、視界は推定です。
       </p>
     </div>
   )

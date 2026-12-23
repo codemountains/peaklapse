@@ -9,7 +9,7 @@ Open-Meteo の API データは Creative Commons Attribution 4.0 International�
 https://open-meteo.com/en/licence
 https://creativecommons.org/licenses/by/4.0/
 
-Peaklapse は槍ヶ岳1地点の予報値を時刻と高度に応じて補間し、雲の層や動き、霞みを推定しています。雲の配置と形はノイズで生成し、雨・雪の粒は1時間ごとの降水量・降雪量に応じて描画しています。
+Peaklapse は槍ヶ岳周辺の予報を格子間・高度間・時刻間で補間し、雲の層や動き、霞みを推定しています。雲の細かな配置と形はノイズで生成し、雨・雪の粒は視点付近で推定した1時間ごとの降水量・降雪量に応じて描画しています。
 無料 API の利用は非商用に限られます。商用利用前に Open-Meteo の利用規約と契約プランを確認してください。
 https://open-meteo.com/en/terms
 https://open-meteo.com/en/pricing

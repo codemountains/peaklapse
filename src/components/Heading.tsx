@@ -1,13 +1,13 @@
-import { Cloud, Wind } from 'lucide-react'
+import { Cloud, Grid3X3, Wind } from 'lucide-react'
 import { useSimulation } from '../stores/simulation'
-import { models } from '../stores/forecast'
+import { models, spacingKm } from '../stores/forecast'
 import { jstStamp, jstTime } from './clock'
 
-export function Heading() {
+export function Heading({ expanded, onGrid }: { expanded: boolean; onGrid: () => void }) {
   const date = useSimulation((s) => s.date)
   const minutes = useSimulation((s) => s.minutes)
   const mock = useSimulation((s) => s.mock)
-  const { model, series, layer, profile, index, sample } = useSimulation((s) => s.forecast)
+  const { model, series, layer, profile, index, sample, cells, field } = useSimulation((s) => s.forecast)
   return (
     <header className="peak-heading absolute">
       <div className="flex items-center">
@@ -60,8 +60,22 @@ export function Heading() {
             </div>
           )}
           <p>
-            {Number.isInteger(index) ? '1地点の予報' : '時刻補間'} · {jstStamp(series.fetchedAt)} 取得
+            最寄り格子{!profile ? '欠損' : Number.isInteger(index) ? 'の予報' : 'の時刻補間'} ·{' '}
+            {jstStamp(series.fetchedAt)} 取得
           </p>
+          {field && (
+            <button
+              className="distribution-button glass flex items-center"
+              type="button"
+              onClick={onGrid}
+              aria-expanded={expanded}
+              aria-controls={expanded ? 'distribution' : undefined}
+            >
+              <Grid3X3 size={14} />
+              予報分布 · 約{spacingKm[model]} km格子
+              {(field.count < cells.length || series.missing > 0) && <em>一部欠損</em>}
+            </button>
+          )}
         </div>
       )}
     </header>

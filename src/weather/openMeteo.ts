@@ -9,6 +9,36 @@ export interface ForecastSeries {
   readonly raw: unknown
 }
 
+// The series for the Yari request is also cells[0]. Cells share one model,
+// forecast window and retrieval time, but use their own provider coordinates.
+export interface ForecastRegion extends ForecastSeries {
+  readonly cells: readonly ForecastSeries[]
+  readonly requested: number
+  readonly missing: number
+}
+
+// Sample roughly 45–55 km across. Keep the query count lower on coarser models.
+const grids = {
+  jma_msm: { radius: 2, latStep: 0.1, lonStep: 0.125 },
+  gfs: { radius: 1, latStep: 0.25, lonStep: 0.25 },
+  ecmwf_ifs: { radius: 1, latStep: 0.25, lonStep: 0.25 },
+}
+
+function forecastPoints(model: ForecastModel) {
+  const { radius, latStep, lonStep } = grids[model]
+  const points = [yari]
+  for (let row = radius; row >= -radius; row--) {
+    for (let column = -radius; column <= radius; column++) {
+      if (row === 0 && column === 0) continue
+      points.push({
+        lat: Number((yari.lat + row * latStep).toFixed(6)),
+        lon: Number((yari.lon + column * lonStep).toFixed(6)),
+      })
+    }
+  }
+  return points
+}
+
 export const pressureLevels = [850, 800, 700, 600, 500] as const
 // The 0.25° IFS open-data product supplies pressure levels, but not 800 hPa.
 // Request only supported levels. An unexpected gap in one of them must stay null.
@@ -34,13 +64,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function parseHours(raw: unknown, startMs: number, model: ForecastModel): ForecastData<ForecastModel>[] {
-  if (
-    !isRecord(raw) ||
-    raw.utc_offset_seconds !== 0 ||
-    !isRecord(raw.hourly) ||
-    !isRecord(raw.hourly_units)
-  ) {
+function parseHours(
+  raw: Record<string, unknown>,
+  startMs: number,
+  model: ForecastModel,
+  lat: number,
+  lon: number,
+): ForecastData<ForecastModel>[] {
+  if (raw.utc_offset_seconds !== 0 || !isRecord(raw.hourly) || !isRecord(raw.hourly_units)) {
     throw new Error('Open-Meteo の予報形式を確認できません')
   }
   const { hourly, hourly_units: units } = raw
@@ -69,7 +100,8 @@ function parseHours(raw: unknown, startMs: number, model: ForecastModel): Foreca
     if (timestamp !== validAt.slice(0, 16)) throw new Error('予報の対象時刻が一致しません')
     const surface = (key: keyof typeof surfaceUnits) => read(key, surfaceUnits[key], index)
     return {
-      ...yari,
+      lat,
+      lon,
       model,
       validAt,
       levels: modelPressureLevels(model).map((pressureHPa) => {
@@ -93,8 +125,50 @@ function parseHours(raw: unknown, startMs: number, model: ForecastModel): Foreca
   })
 }
 
+function parseRegion(
+  raw: unknown,
+  startMs: number,
+  model: ForecastModel,
+  requested: number,
+): ForecastRegion {
+  // A saved, single-location response still represents exactly one cell.
+  const rows: unknown[] = Array.isArray(raw) ? raw : [raw]
+  if (!rows.length || rows.length > requested || !isRecord(rows[0])) {
+    throw new Error('予報地点の一覧を確認できません')
+  }
+  const { radius, latStep, lonStep } = grids[model]
+  const fetchedAt = Date.now()
+  const byPosition = new Map<string, ForecastSeries>()
+  for (const [index, row] of rows.entries()) {
+    if (row === null) continue
+    if (!isRecord(row)) throw new Error('予報地点の形式を確認できません')
+    const { latitude: lat, longitude: lon } = row
+    // Nearest-cell selection may shift an outer point by up to half a step.
+    // Never substitute a peripheral response for the summit request.
+    const limit = index === 0 ? 0.5 : radius + 0.5
+    if (
+      typeof lat !== 'number' ||
+      !Number.isFinite(lat) ||
+      typeof lon !== 'number' ||
+      !Number.isFinite(lon) ||
+      Math.abs(lat - yari.lat) > limit * latStep ||
+      Math.abs(lon - yari.lon) > limit * lonStep ||
+      (index === 0 && row.location_id !== undefined && row.location_id !== 0)
+    ) {
+      throw new Error('槍ヶ岳周辺の予報格子を確認できません')
+    }
+    const key = `${lat},${lon}`
+    if (byPosition.has(key)) continue
+    const hours = parseHours(row, startMs, model, lat, lon)
+    byPosition.set(key, { model, fetchedAt, hours, raw: row })
+  }
+  const cells = Array.from(byPosition.values())
+  const missing = requested - rows.filter((row) => row !== null).length
+  return { ...cells[0], cells, requested, missing }
+}
+
 export class OpenMeteoWeatherProvider {
-  async load(model: ForecastModel, startMs: number, signal: AbortSignal): Promise<ForecastSeries> {
+  async load(model: ForecastModel, startMs: number, signal: AbortSignal): Promise<ForecastRegion> {
     if (startMs % HOUR !== 0) throw new Error('予報の開始時刻は正時を指定してください')
     const variables = [
       ...modelPressureLevels(model).flatMap((p) =>
@@ -103,9 +177,13 @@ export class OpenMeteoWeatherProvider {
       ...Object.keys(surfaceUnits),
     ]
     // Explicit UTC boundaries keep the same 24 valid times across a model switch at the hour.
+    const points = forecastPoints(model)
     const params = new URLSearchParams({
-      latitude: String(yari.lat),
-      longitude: String(yari.lon),
+      latitude: points.map((p) => p.lat).join(','),
+      longitude: points.map((p) => p.lon).join(','),
+      cell_selection: 'nearest',
+      // Avoid downscaling the same forecast cell to different terrain heights.
+      elevation: points.map(() => 'nan').join(','),
       timezone: 'GMT',
       start_hour: new Date(startMs).toISOString().slice(0, 16),
       end_hour: new Date(startMs + (FORECAST_HOURS - 1) * HOUR).toISOString().slice(0, 16),
@@ -120,7 +198,6 @@ export class OpenMeteoWeatherProvider {
     if (!response.ok) throw new Error(`Open-Meteo から予報を取得できません（HTTP ${response.status}）`)
     const raw: unknown = await response.json()
     signal.throwIfAborted()
-    const hours = parseHours(raw, startMs, model)
-    return { model, fetchedAt: Date.now(), hours, raw }
+    return parseRegion(raw, startMs, model, points.length)
   }
 }

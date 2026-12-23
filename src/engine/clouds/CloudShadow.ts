@@ -15,8 +15,8 @@ export function shadeTerrain(
     const depth = float(0).toVar()
     const p = positionWorld
     const y = sun.direction.y.max(0.04)
-    const start = weather.base.sub(p.y).max(0)
-    const end = weather.base.add(weather.depth).sub(p.y)
+    const start = weather.lower.sub(p.y).max(0)
+    const end = weather.upper.sub(p.y)
     If(
       weather.shadowSteps
         .greaterThan(0)

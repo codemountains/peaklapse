@@ -10,9 +10,10 @@ export function heightFraction(w: WeatherRenderer, p: Node<'vec3'>) {
 /** All samplers within divergent ray loops use an explicit mip level. */
 export function cloudDensity(w: WeatherRenderer, maps: CloudNoise, p: Node<'vec3'>, detail: boolean) {
   const h = heightFraction(w, p)
-  const slice = texture(w.column, vec2(h, 0.5), 0)
+  const uv = p.xz.mul(w.scale).add(w.origin)
+  const slice = texture3D(w.volume, vec3(h, uv), 0)
   const coverage = w.coverage.mul(slice.r)
-  const u = p.sub(w.drift).sub(vec3(slice.b, 0, slice.a))
+  const u = p.sub(w.drift).sub(vec3(slice.b, 0, slice.a).div(slice.r.max(0.0001)))
   const weather = texture(maps.weather, u.xz.div(23500).add(vec2(0.25, 0.06)), 0).r
   const shear = vec3(h.mul(0.056), w.evolution, h.mul(0.028))
   const mass = texture3D(maps.base, u.div(vec3(4100, 2630, 3970)).add(shear), 0).r
