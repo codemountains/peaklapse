@@ -153,8 +153,10 @@ it('別山域の視点や、選択した山域の半径外の地点・カメラ�
 it.each([
   [-1, 0],
   [0, 0],
+  [24, 24],
+  [123.5, 123.5],
   [LAST_HOUR, LAST_HOUR],
-  [24, LAST_HOUR],
+  [168, LAST_HOUR],
 ])('時間窓から %i 時間のリンクで最寄り時刻に移動し、期間外だけ通知する', (hours, expected) => {
   const time = new Date(startMs + hours * HOUR).toISOString()
   const state = restoreFromUrl(base + '&time=' + time + '&model=gfs', startMs)

@@ -2,22 +2,29 @@ import { useSimulation } from '../../stores/simulation'
 import { HOUR, japanTime, models, resolution } from '../../stores/forecast'
 import { modelPressureLevels } from '../../weather/openMeteo'
 import { jstStamp, jstTime } from '../clock'
+import { ForecastLimit } from '../ForecastLimit'
 
 const meters = (value: number) => Math.round(value).toLocaleString('ja-JP')
 const decimal = (n: number | null) => (n === null ? '—' : n.toFixed(1))
 
 export function ForecastDetails() {
   const summit = useSimulation((s) => s.area.peaks[0])
-  const { series, index, layer, model, profile, sample, field, cells } = useSimulation((s) => s.forecast)
+  const { series, startMs, index, layer, model, profile, sample, field, cells, outOfRange } =
+    useSimulation((s) => s.forecast)
   const interpolated = !Number.isInteger(index)
-  const end = series && Date.parse(series.hours[Math.ceil(index)].validAt)
+  const end = startMs + Math.ceil(index) * HOUR
   return (
     <div className="forecast-details">
       <h3>
         {models[model]} · {summit.name}の最寄り格子
       </h3>
       <p>気圧面 {resolution[model]}</p>
-      {sample && series && end !== null && (
+      {series && outOfRange && (
+        <p>
+          予報範囲外 · <ForecastLimit series={series} suffix=" JST まで" />
+        </p>
+      )}
+      {sample && series && (
         <>
           <p>
             {interpolated ? '時刻補間' : '予報'} {jstStamp(Date.parse(sample.validAt))} · 取得{' '}
@@ -126,7 +133,7 @@ export function ForecastDetails() {
           </details>
         </>
       )}
-      {series && (
+      {series && !outOfRange && (
         <h4>
           山域の予報 · {series.requested}地点を要求、重複を除く{cells.length}格子中{field?.count ?? 0}
           格子が有効

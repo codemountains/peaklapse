@@ -61,7 +61,7 @@ export function Heading({ expanded, onSearch, onGrid, onCompare }: Props) {
         <b>{jstTime(minutes)}</b>
         <span>JST</span>
       </time>
-      {!mock && series && (
+      {!mock && series && sample && (
         <div className="forecast-summary">
           {layer && (
             <div className="flex items-center">

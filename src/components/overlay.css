@@ -303,6 +303,26 @@
 }
 .engine-status button { background: var(--snow); color: var(--night); padding: 8px 14px; border-radius: 9px; }
 .engine-status.ready { top: var(--top); transform: translateX(-50%); padding: 9px 14px; }
+/* The panel itself shows the deadline where it covers the centre of the scene. */
+@media (max-width: 1100px) {
+  .peak-ui:has(.settings-panel:not(.compact)) .forecast-limit { visibility: hidden; }
+}
+@media (max-height: 660px) {
+  .forecast-limit { top: calc((100dvh - var(--dock) - var(--bottom) + 110px) / 2); padding: 12px; }
+}
+@media (max-width: 660px) and (max-height: 660px) {
+  .forecast-limit { left: calc(50% - 24px); max-width: calc(100% - 80px); }
+  .forecast-limit p { font-size: 11px; }
+}
+@media (max-height: 480px) {
+  .forecast-limit {
+    top: calc(100dvh - var(--dock) - var(--bottom) - 12px);
+    transform: translate(-50%, -100%);
+    padding: 8px 12px;
+  }
+  .forecast-limit p { display: none; }
+  .forecast-limit button { padding: 4px 12px; margin-top: 4px; }
+}
 
 @media (hover: hover) {
   .map-tools .compass:hover, .map-buttons button:hover, .solar-marker:hover, .preset-trigger:hover,

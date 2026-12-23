@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import msm from '../fixtures/jma_msm.json' with { type: 'json' }
 import gfs from '../fixtures/gfs.json' with { type: 'json' }
 import ifs from '../fixtures/ecmwf_ifs.json' with { type: 'json' }
+import { extendForecast } from '../fixtures/forecast'
 
 const fixtures = { jma_msm: msm, gfs_global: gfs, ecmwf_ifs025: ifs }
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -17,12 +18,8 @@ async function open(page: Page, query = '', failOnce = false) {
       failOnce = false
       return route.fulfill({ status: 503, json: { error: true } })
     }
-    // Leave the last MSM hour without a renderable pressure profile.
-    if (id === 'jma_msm') {
-      const cover = msm.hourly.cloud_cover_700hPa.map((v, i) => (i === 23 ? null : v))
-      return route.fulfill({ json: { ...msm, hourly: { ...msm.hourly, cloud_cover_700hPa: cover } } })
-    }
-    return route.fulfill({ json: fixtures[id] })
+    const row = id === 'jma_msm' ? extendForecast(msm, 96, undefined, 64) : extendForecast(fixtures[id])
+    return route.fulfill({ json: row })
   })
   await page.goto('/' + query)
   await expect(slider(page)).toBeEnabled({ timeout: 30000 })
@@ -121,29 +118,91 @@ test('日時を指定し、同じ地点の比較列とグラフの値、3Dの描
   expect(requests.sort()).toEqual(Object.keys(fixtures).sort())
 })
 
+test('数日先の同じ日時でGFSとIFSを描画し、MSMの期限直後は気象表示を消す', async ({ page }) => {
+  const requests = await open(page)
+  const canvas = page.locator('canvas')
+  const time = slider(page)
+  await button(page, '設定').click()
+  await button(page, '低').click()
+  await button(page, '閉じる').click()
+  await button(page, '時刻を指定').click()
+  await page.getByLabel('予報日時（日本時間）').fill('2026-12-28T08:30')
+  await button(page, '移動').click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('JMA MSM の予報範囲外')
+  await expect(page.locator('.forecast-events time')).toHaveText('12/26 13:00まで')
+  await expect(canvas).toHaveAttribute('data-model', '')
+  await button(page, '地点・モデル比較').click()
+  const table = page.locator('#comparison table')
+  await expect(table.locator('.forecast-ends time')).toHaveText([
+    '12/26 13:00',
+    '12/30 21:00',
+    '12/30 21:00',
+  ])
+  await expect(table.locator('tfoot')).toContainText('予報範囲外')
+  await expect(table.locator('tbody tr:first-child td').first()).toHaveText('—')
+  const check = async (model: string) => {
+    await expect(time).toHaveAttribute('aria-valuetext', '12/28 08:30 JST')
+    await expect(canvas).toHaveAttribute('data-minute', '6390')
+    await expect(canvas).toHaveAttribute('data-model', model)
+    await expect(alert).toHaveCount(0)
+    await expect(page.locator('.forecast-summary')).toContainText('時刻補間')
+  }
+  await button(page, 'NOAA GFS を3Dに表示').click()
+  await check('gfs')
+  await expect(canvas).toHaveAttribute('data-pending', '0')
+  const scene = () => page.screenshot({ clip: { x: 450, y: 185, width: 300, height: 300 } })
+  const gfsScene = await scene()
+  await button(page, 'ECMWF IFS を3Dに表示').click()
+  await check('ecmwf_ifs')
+  await expect.poll(async () => (await scene()).equals(gfsScene)).toBe(false)
+  await time.press('PageUp')
+  await expect(time).toHaveAttribute('aria-valuetext', '12/29 08:30 JST')
+  await time.press('PageDown')
+  await check('ecmwf_ifs')
+  await button(page, 'JMA MSM を3Dに表示').click()
+  await expect(alert).toContainText('予報範囲外')
+  await expect(time).toHaveAttribute('aria-valuetext', '12/28 08:30 JST')
+  await expect(canvas).toHaveAttribute('data-model', '')
+  await expect(page.locator('.forecast-summary')).toHaveCount(0)
+  await expect(page.locator('.time-values .windSpeedMs')).toContainText('—')
+  await button(page, '閉じる').click()
+  await button(page, '設定').click()
+  await expect(page.locator('.forecast-details')).toContainText('予報範囲外')
+  await button(page, '閉じる').click()
+  await button(page, '最終時刻に移動').click()
+  await expect(time).toHaveAttribute('aria-valuetext', '12/26 13:00 JST')
+  await expect(canvas).toHaveAttribute('data-model', 'jma_msm')
+  await time.press('Shift+ArrowRight')
+  await expect(time).toHaveAttribute('aria-valuetext', '12/26 13:01 JST')
+  await expect(alert).toContainText('予報範囲外')
+  await expect(canvas).toHaveAttribute('data-model', '')
+  expect(requests.sort()).toEqual(Object.keys(fixtures).sort())
+})
+
 test('比較中に正時をまたいで復帰すると、選択中の日時を保って3モデルを入れ替える', async ({ page }) => {
   await open(page)
   await button(page, '地点・モデル比較').click()
   const times = page.locator('#comparison tfoot tr:first-child time')
   await expect(times).toHaveText(['22:00', '22:00', '22:00'])
-  await slider(page).fill('3')
+  await slider(page).fill('51')
   const next = Date.parse(msm.hourly.time[1] + 'Z')
   const requests: string[] = []
   await page.route('https://api.open-meteo.com/v1/forecast*', (route) => {
     const id = new URL(route.request().url()).searchParams.get('models') as keyof typeof fixtures
     requests.push(id)
-    const row = structuredClone(fixtures[id])
-    row.hourly.time = row.hourly.time.map((_, i) =>
-      new Date(next + i * 3_600_000).toISOString().slice(0, 16),
-    )
+    const row =
+      id === 'jma_msm' ? extendForecast(msm, 96, next, 49) : extendForecast(fixtures[id], 168, next)
     return route.fulfill({ json: row })
   })
   await page.clock.setFixedTime(new Date(next + 3 * 60_000))
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect(times).toHaveText(['23:03', '23:03', '23:03'])
   await expect(page.locator('#comparison tfoot')).toContainText('次回切り替え 12/24 00:00 JST')
-  await expect(slider(page)).toHaveValue('2')
-  await expect(slider(page)).toHaveAttribute('aria-valuetext', '12/24 01:00 JST')
+  await expect(slider(page)).toHaveValue('50')
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', '12/26 01:00 JST')
+  await expect(page.getByRole('alert')).toContainText('予報範囲外')
+  await expect(page.locator('.forecast-events time')).toHaveText('12/25 23:00まで')
   expect(requests.sort()).toEqual(Object.keys(fixtures).sort())
 })
 

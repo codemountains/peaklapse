@@ -1,5 +1,5 @@
 import type { Peak } from '../utils/geo'
-import type { CloudProfile, ForecastLayer } from '../weather/cloudLayer'
+import { estimateProfile, type CloudProfile, type ForecastLayer } from '../weather/cloudLayer'
 import { cellAt, weatherField, type ForecastCell, type WeatherField } from '../weather/spatial'
 import {
   OpenMeteoWeatherProvider,
@@ -20,8 +20,8 @@ export const modelIds = Object.keys(models) as ForecastModel[]
 export const spacingKm = { jma_msm: 11, gfs: 25, ecmwf_ifs: 25 } satisfies Record<ForecastModel, number>
 export const resolution = {
   jma_msm: `0.1° · 約${spacingKm.jma_msm} km · 3時間`,
-  gfs: `0.25° · 約${spacingKm.gfs} km · 1時間`,
-  ecmwf_ifs: `0.25° · 約${spacingKm.ecmwf_ifs} km · 3時間`,
+  gfs: `0.25° · 約${spacingKm.gfs} km · 1〜3時間`,
+  ecmwf_ifs: `0.25° · 約${spacingKm.ecmwf_ifs} km · 3〜6時間`,
 } satisfies Record<ForecastModel, string>
 
 export function currentHour() {
@@ -36,11 +36,28 @@ export function japanTime(timestamp: number) {
   }
 }
 
+// A series may end early or have a long tail of nulls. Match the renderer:
+// one usable profile anywhere in the region suffices, including clear skies.
+// Cache per response so scrubbing and comparison never rescan the tail.
+const validEnds = new WeakMap<ForecastRegion, number>()
+export function lastValidHour(series: ForecastRegion): number {
+  const known = validEnds.get(series)
+  if (known !== undefined) return known
+  const end = series.hours.findLastIndex((_, index) =>
+    series.cells.some((cell) =>
+      estimateProfile(cell.hours[index].levels, series.model, series.origin.elevation),
+    ),
+  )
+  validEnds.set(series, end)
+  return end
+}
+
 export interface ForecastWindow {
   model: ForecastModel
   startMs: number
   index: number
   series: ForecastRegion | null
+  outOfRange: boolean
   cells: ForecastCell[]
   field: WeatherField | null
   sample: ForecastCell['sample'] | null
@@ -58,7 +75,8 @@ export function forecastFrame(
   // Round once to the displayed minute so direct selection and playback agree.
   const minute = Math.round(index * 60)
   index = minute / 60
-  const cells = series?.cells.map((cell) => cellAt(cell, index)) ?? []
+  const outOfRange = series !== null && (index < 0 || index > lastValidHour(series))
+  const cells = series && !outOfRange ? series.cells.map((cell) => cellAt(cell, index)) : []
   // HUD numbers always refer to the area's central grid point. A partial
   // outage there need not stop rendering the surrounding mountain range.
   const sample = cells[0]?.sample ?? null
@@ -68,6 +86,7 @@ export function forecastFrame(
     startMs,
     index,
     series,
+    outOfRange,
     cells,
     field: weatherField(cells),
     sample,

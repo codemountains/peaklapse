@@ -19,6 +19,11 @@ const heights = 128,
   south = 9
 const stride = heights * 4
 
+// Half floats saturate at 65,504. At 30 seconds of drift per hour even a
+// 14 m/s wind exceeds that in a week. A power-of-two scale retains the same
+// relative precision and fits 167 hours of sustained 200 m/s wind.
+export const metresPerDriftUnit = 16
+
 export class WeatherRenderer {
   private last?: WeatherField | null
   private readonly data = new Uint16Array(stride * east * south)
@@ -85,8 +90,8 @@ export class WeatherRenderer {
         const k = j * stride + i * 4
         columns[k] = ratio
         columns[k + 1] = slice.humidity === null ? 1 : 0.65 + 0.005 * slice.humidity
-        columns[k + 2] = ratio * slice.x
-        columns[k + 3] = ratio * slice.z
+        columns[k + 2] = (ratio * slice.x) / metresPerDriftUnit
+        columns[k + 3] = (ratio * slice.z) / metresPerDriftUnit
       }
     }
     // Restrict the ray budget to the union of occupied heights. A half texel

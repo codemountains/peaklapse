@@ -3,8 +3,8 @@ import { HOUR, type ForecastModel, type ForecastSeries } from './openMeteo'
 
 type Hour = ForecastData<ForecastModel>
 interface Vector {
-  x: number
-  z: number
+  readonly x: number
+  readonly z: number
 }
 
 export function windVector(level: PressureLevel): Vector | null {
@@ -63,21 +63,34 @@ export function sampleForecast(series: ForecastSeries, index: number): Hour {
   }
 }
 
-// The provider keeps pressure levels in the same order throughout a series.
-// Integrate linear wind vectors from the start of this series, independent of
-// the order of scrubbing. Use 30 seconds of motion per forecast hour to keep
-// playback legible. Do not extrapolate across gaps in wind data.
-export function windOffsets(series: ForecastSeries, index: number): Vector[] {
-  return series.hours[0].levels.map((_, j) => {
-    const offset = { x: 0, z: 0 }
-    for (let i = 0; i < index; i++) {
-      const u = windVector(series.hours[i].levels[j])
-      const v = windVector(series.hours[i + 1].levels[j])
-      if (!u || !v) continue
-      const t = Math.min(1, index - i)
-      offset.x += 30 * t * (u.x + ((v.x - u.x) * t) / 2)
-      offset.z += 30 * t * (u.z + ((v.z - u.z) * t) / 2)
+// Integrate the linear wind over part or all of one hour, using 30 seconds
+// of motion per forecast hour. Skip intervals with either endpoint missing.
+function integrate(series: ForecastSeries, i: number, offsets: readonly Vector[], t: number) {
+  return offsets.map((offset, j) => {
+    const u = windVector(series.hours[i].levels[j])
+    const v = windVector(series.hours[i + 1].levels[j])
+    if (!u || !v) return offset
+    return {
+      x: offset.x + 30 * t * (u.x + ((v.x - u.x) * t) / 2),
+      z: offset.z + 30 * t * (u.z + ((v.z - u.z) * t) / 2),
     }
-    return offset
   })
+}
+
+// Keep only whole-hour integrals for each immutable series. Replaying or
+// scrubbing within the visited range then costs at most one partial interval.
+const hourlyOffsets = new WeakMap<ForecastSeries, Vector[][]>()
+
+export function windOffsets(series: ForecastSeries, index: number): readonly Vector[] {
+  let offsets = hourlyOffsets.get(series)
+  if (!offsets) {
+    offsets = [series.hours[0].levels.map(() => ({ x: 0, z: 0 }))]
+    hourlyOffsets.set(series, offsets)
+  }
+  const hour = Math.floor(index)
+  while (offsets.length <= hour) {
+    const i = offsets.length - 1
+    offsets.push(integrate(series, i, offsets[i], 1))
+  }
+  return index === hour ? offsets[hour] : integrate(series, hour, offsets[hour], index - hour)
 }

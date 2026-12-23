@@ -12,8 +12,8 @@ import {
 } from 'lucide-react'
 import { useSimulation } from '../../stores/simulation'
 import { cameraOptions } from '../../engine/camera/CameraPresets'
-import { models, resolution } from '../../stores/forecast'
-import type { ForecastModel } from '../../weather/openMeteo'
+import { modelIds, models, resolution } from '../../stores/forecast'
+import { ForecastLimit } from '../ForecastLimit'
 import { preset, type WeatherId } from '../../weather'
 
 const weatherOptions = {
@@ -40,6 +40,7 @@ export function Presets({ active, onOpen }: Props) {
       : option,
   )
   const model = useSimulation((s) => s.forecast.model)
+  const sources = useSimulation((s) => s.sources)
   const view = useSimulation((s) => s.view)
   const WeatherIcon = weatherOptions[weather].icon
   const trigger = (id: Selector, name: string, value: string, Icon: typeof Sun) => (
@@ -70,8 +71,8 @@ export function Presets({ active, onOpen }: Props) {
         : trigger('weather', '予報モデル', models[model], Layers)}
       {active === 'weather' && !mock && (
         <section id="weather" aria-label="予報モデル" className="glass popup preset-list">
-          <h2>気圧面の格子と時間間隔</h2>
-          {(Object.keys(models) as ForecastModel[]).map((key) => (
+          <h2>気圧面の格子・時間間隔と予報期限</h2>
+          {modelIds.map((key) => (
             <button
               type="button"
               key={key}
@@ -81,6 +82,15 @@ export function Presets({ active, onOpen }: Props) {
               <span className="grow">
                 {models[key]}
                 <small>{resolution[key]}</small>
+                <small>
+                  {typeof sources[key] === 'object' ? (
+                    <ForecastLimit series={sources[key]} suffix=" JST まで" />
+                  ) : sources[key] ? (
+                    '取得失敗'
+                  ) : (
+                    '未取得'
+                  )}
+                </small>
               </span>
               {model === key && <Check size={16} />}
             </button>

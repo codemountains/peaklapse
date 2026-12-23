@@ -87,7 +87,7 @@ try {
         errors.push(m.text())
     })
     // Keep performance.now() and requestAnimationFrame on the real clock.
-    // Only the API's rolling 24-hour window needs a fixed wall time.
+    // Only the API's rolling forecast window needs a fixed wall time.
     await page.addInitScript(
       (ms) => {
         Date.now = () => ms

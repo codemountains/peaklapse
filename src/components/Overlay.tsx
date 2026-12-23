@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Crosshair, Eye, LoaderCircle, TriangleAlert, X } from 'lucide-react'
 import { useSimulation } from '../stores/simulation'
 import { useForecast, usePlayback } from './clock'
-import { models } from '../stores/forecast'
+import { lastValidHour, models } from '../stores/forecast'
+import { ForecastLimit } from './ForecastLimit'
 import { Heading } from './Heading'
 import { MountainPicker } from './MountainPicker'
 import { MapTools } from './controls/MapTools'
@@ -19,8 +20,20 @@ type Popup = 'settings' | 'weather' | 'view' | 'distribution' | null
 function ForecastStatus() {
   const mock = useSimulation((s) => s.mock)
   const picking = useSimulation((s) => s.picking)
-  const { field, series, model, error } = useSimulation((s) => s.forecast)
+  const { field, series, model, error, outOfRange } = useSimulation((s) => s.forecast)
   if (mock || picking || field) return null
+  if (series && outOfRange && lastValidHour(series) >= 0)
+    return (
+      <div role="alert" className="forecast-error forecast-limit engine-status glass text-center">
+        <h2>{models[model]} の予報範囲外です</h2>
+        <p>
+          <ForecastLimit series={series} suffix=" JST まで" /> · 気象表示を停止中
+        </p>
+        <button type="button" onClick={() => useSimulation.getState().selectHour(lastValidHour(series))}>
+          最終時刻に移動
+        </button>
+      </div>
+    )
   if (!series && !error)
     return (
       <div role="status" className="engine-status glass flex items-center gap-3">

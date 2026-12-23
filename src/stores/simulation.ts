@@ -9,6 +9,7 @@ import {
   ForecastLoader,
   HOUR,
   LAST_HOUR,
+  lastValidHour,
   modelIds,
   type ForecastWindow,
 } from './forecast'
@@ -106,7 +107,7 @@ function currentWindow(forecast: ForecastWindow) {
   return { startMs, index }
 }
 
-// All entries in sources belong to the same area and 24-hour window. Only the active
+// All entries in sources share an area and UTC start hour. Only the active
 // model may change the rendered field, even when requests finish out of order.
 function requestModel(model: ForecastModel, force = false) {
   const { area, forecast, sources } = useSimulation.getState()
@@ -253,7 +254,10 @@ export const useSimulation = create<SimulationState>((set, get) => ({
     if (currentHour() !== startMs) return void loadForecast(model)
     const index = Math.max(0, Math.min(LAST_HOUR, value))
     const frame = forecastFrame(model, startMs, index, series)
-    set({ ...frame, playing: play && frame.forecast.index < LAST_HOUR && frame.forecast.field !== null })
+    set({
+      ...frame,
+      playing: play && frame.forecast.index < lastValidHour(series) && frame.forecast.field !== null,
+    })
   },
   startMock: () => {
     loader.cancel()

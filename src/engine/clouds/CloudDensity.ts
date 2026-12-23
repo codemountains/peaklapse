@@ -1,7 +1,7 @@
 import type { Node } from 'three/webgpu'
 import { clamp, float, smoothstep, texture, texture3D, vec2, vec3 } from 'three/tsl'
 import type { CloudNoise } from './CloudNoise'
-import type { WeatherRenderer } from './WeatherRenderer'
+import { metresPerDriftUnit, type WeatherRenderer } from './WeatherRenderer'
 
 export function heightFraction(w: WeatherRenderer, p: Node<'vec3'>) {
   return p.y.sub(w.base).div(w.depth)
@@ -13,7 +13,8 @@ export function cloudDensity(w: WeatherRenderer, maps: CloudNoise, p: Node<'vec3
   const uv = p.xz.mul(w.scale).add(w.origin)
   const slice = texture3D(w.volume, vec3(h, uv), 0)
   const coverage = w.coverage.mul(slice.r)
-  const u = p.sub(w.drift).sub(vec3(slice.b, 0, slice.a).div(slice.r.max(0.0001)))
+  const offset = vec3(slice.b, 0, slice.a).mul(metresPerDriftUnit).div(slice.r.max(0.0001))
+  const u = p.sub(w.drift).sub(offset)
   const weather = texture(maps.weather, u.xz.div(23500).add(vec2(0.25, 0.06)), 0).r
   const shear = vec3(h.mul(0.056), w.evolution, h.mul(0.028))
   const mass = texture3D(maps.base, u.div(vec3(4100, 2630, 3970)).add(shear), 0).r

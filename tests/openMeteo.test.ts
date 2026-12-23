@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OpenMeteoWeatherProvider } from '../src/weather/openMeteo'
 import { yari } from '../src/utils/geo'
+import { extendForecast } from './fixtures/forecast'
 import ifs from './fixtures/ecmwf_ifs.json'
 import gfs from './fixtures/gfs.json'
 import msm from './fixtures/jma_msm.json'
@@ -23,7 +24,7 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
     ['gfs', 'gfs_global', gfs],
     ['ecmwf_ifs', 'ecmwf_ifs025', ifs],
   ] as const)(
-    '%s のみで日付をまたぐ24時間を取得し、出所・対象時刻・原データを保持する',
+    '%s 単独で複数日を要求し、短い応答の出所・対象時刻・原データを保持する',
     async (model, id, fixture) => {
       const request = serve(fixture)
       const before = Date.now()
@@ -37,7 +38,7 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
         cell_selection: 'nearest',
         models: id,
         start_hour: '2026-12-23T13:00',
-        end_hour: '2026-12-24T12:00',
+        end_hour: model === 'jma_msm' ? '2026-12-27T12:00' : '2026-12-30T12:00',
         timezone: 'GMT',
         wind_speed_unit: 'ms',
       })
@@ -127,6 +128,7 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
 
   it.each([
     ['空配列', []],
+    ['格子間の件数のずれ', [msm, { ...extendForecast(msm, 23), longitude: 137.75 }]],
     ['要求数超過', Array(26).fill(msm)],
     ['中心地点の欠落', [null, msm]],
     ['中心地点の取り違え', [{ ...msm, location_id: 1 }]],
@@ -172,6 +174,8 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
 
   it.each([
     ['応答の形式', { error: true }],
+    ['0件', extendForecast(msm, 0)],
+    ['要求期間超過', extendForecast(msm, 97)],
     ['UTC以外', { ...msm, utc_offset_seconds: 32400 }],
     ['時刻の欠落', { ...msm, hourly: { ...msm.hourly, time: msm.hourly.time.slice(1) } }],
     ['時刻の順序', { ...msm, hourly: { ...msm.hourly, time: [...msm.hourly.time].reverse() } }],

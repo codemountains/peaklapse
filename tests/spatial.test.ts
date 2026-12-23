@@ -1,9 +1,9 @@
 import { DataUtils } from 'three/webgpu'
 import { expect, it } from 'vitest'
-import { WeatherRenderer } from '../src/engine/clouds/WeatherRenderer'
+import { metresPerDriftUnit, WeatherRenderer } from '../src/engine/clouds/WeatherRenderer'
 import { defaultArea, worldToGeo } from '../src/utils/geo'
 import { preset } from '../src/weather'
-import { pressureLevels, type ForecastSeries } from '../src/weather/openMeteo'
+import { HOUR, pressureLevels, type ForecastSeries } from '../src/weather/openMeteo'
 import { cellAt, weatherAt, weatherField } from '../src/weather/spatial'
 
 function cell(x: number, z: number, cover: number | null, from = 270, height = 3000) {
@@ -99,9 +99,9 @@ it('移動量と雲量を各格子の位置でGPUへ渡し、時刻や画質を�
     return Array.from(data!.slice(start, start + 4), DataUtils.fromHalfFloat)
   }
   expect(read(-30000)[0]).toBe(1)
-  expect(read(-30000)[2]).toBeCloseTo(300)
+  expect(read(-30000)[2] * metresPerDriftUnit).toBeCloseTo(300)
   expect(read(0)[0]).toBe(0.5)
-  expect(read(0)[2] / read(0)[0]).toBeCloseTo(-300)
+  expect((read(0)[2] * metresPerDriftUnit) / read(0)[0]).toBeCloseTo(-300)
   expect(read(20000)[0]).toBe(0)
   expect(renderer.lower.value).toBeGreaterThan(field.base)
   expect(renderer.upper.value).toBeLessThan(field.top)
@@ -113,5 +113,36 @@ it('移動量と雲量を各格子の位置でGPUへ渡し、時刻や画質を�
   expect(data!.byteLength).toBe(189 * 1024)
   expect(renderer.coverage.value).toBe(0)
   expect(read(0)[0]).toBe(0)
+  renderer.dispose()
+})
+
+it('7日目から巻き戻しても風の欠損区間を除き、長距離の移動量を飽和させずにGPUへ渡す', () => {
+  const sample = cell(0, 0, 100, 225).sample
+  const hours = Array.from({ length: 168 }, (_, i) => ({
+    ...sample,
+    validAt: new Date(Date.parse(sample.validAt) + i * HOUR).toISOString(),
+    levels: sample.levels.map((level) => ({
+      ...level,
+      windSpeedMs: i === 48 && level.pressureHPa === 700 ? null : 40,
+    })),
+  }))
+  const series = { origin: defaultArea.peaks[0], hours, model: sample.model, raw: null, fetchedAt: 0 }
+  const end = cellAt(series, 167)
+  const step = (30 * 40) / Math.SQRT2
+  // Only 700 hPa skips both intervals touching the missing hour.
+  expect(end.profile!.bands[1].driftX).toBeCloseTo(167 * step)
+  expect(end.profile!.bands[2].driftX).toBeCloseTo(165 * step)
+  expect(cellAt(series, 49.5).profile!.bands[2].driftX).toBeCloseTo(47.5 * step)
+  expect(cellAt(series, 46.5).profile!.bands[2].driftX).toBeCloseTo(46.5 * step)
+  expect(cellAt(series, 167)).toEqual(end)
+
+  const renderer = new WeatherRenderer()
+  renderer.update(preset('clear'), 0, 'high', true, weatherField([end]), 167)
+  const data = renderer.volume.image.data!
+  const k = data.findIndex((value, i) => i % 4 === 0 && value === DataUtils.toHalfFloat(1))
+  expect(k).toBeGreaterThanOrEqual(0)
+  const metres = (offset: number) => DataUtils.fromHalfFloat(data[k + offset]) * metresPerDriftUnit
+  expect(metres(2) / (165 * step)).toBeCloseTo(1, 2)
+  expect(metres(3) / (165 * step)).toBeCloseTo(-1, 2)
   renderer.dispose()
 })

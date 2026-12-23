@@ -3,9 +3,14 @@ import msm from '../fixtures/jma_msm.json' with { type: 'json' }
 import gfs from '../fixtures/gfs.json' with { type: 'json' }
 import ifs from '../fixtures/ecmwf_ifs.json' with { type: 'json' }
 import scenarios from '../fixtures/phase2.json' with { type: 'json' }
+import { extendForecast } from '../fixtures/forecast'
 
 const api = 'https://api.open-meteo.com/v1/forecast*'
-const fixtures = { jma_msm: msm, gfs_global: gfs, ecmwf_ifs025: ifs }
+const fixtures = {
+  jma_msm: extendForecast(msm, 96, undefined, 64),
+  gfs_global: extendForecast(gfs),
+  ecmwf_ifs025: extendForecast(ifs),
+}
 const errors = new WeakMap<Page, string[]>()
 test.beforeEach(async ({ page }) => {
   const failures: string[] = []
@@ -41,7 +46,7 @@ test('日付をまたいで再生し、補間時刻と視点を保って3モデ�
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const slider = page.getByRole('slider', { name: '予報対象時刻' })
   await expect(slider).toBeEnabled({ timeout: 30000 })
-  await expect(slider).toHaveAttribute('max', '23')
+  await expect(slider).toHaveAttribute('max', '167')
   await expect(slider).toHaveAttribute('step', 'any')
   await expect(slider).toHaveAttribute('aria-valuetext', '12/23 22:00 JST')
   await expect(page.getByRole('button', { name: /天候プリセット/ })).toHaveCount(0)
@@ -101,7 +106,9 @@ test('日付をまたいで再生し、補間時刻と視点を保って3モデ�
   expect(await pose()).toEqual(camera)
   expect(requests).toEqual(['jma_msm', 'gfs_global', 'ecmwf_ifs025'])
   await slider.press('End')
-  await expect(slider).toHaveAttribute('aria-valuetext', '12/24 21:00 JST')
+  await expect(slider).toHaveAttribute('aria-valuetext', '12/30 21:00 JST')
+  await expect(summary).toContainText('最寄り格子の予報')
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('WebGL2 で多層雲、雨、雪を切り替え、同じ時刻の描画を再現できる', async ({ page }) => {

@@ -5,6 +5,7 @@ import {
   HOUR,
   isForecastModel,
   parseRegion,
+  requestedHours,
   type ForecastModel,
 } from '../src/weather/forecastApi'
 
@@ -41,12 +42,15 @@ export class ForecastBudget extends DurableObject {
 type Entry = { start: number; fetchedAt: number; json: string }
 type Result = Entry | 429 | 502 | 503
 
+// Deploys and rollbacks can change the requested window within the same hour.
+const cacheKey = (model: ForecastModel) => `forecast:${requestedHours(model)}`
+
 export class ForecastCache extends DurableObject {
   private pending?: { start: number; result: Promise<Result> }
 
   async forecast(areaId: string, model: ForecastModel): Promise<Result> {
     const start = hour()
-    const saved = this.ctx.storage.kv.get<Entry>('forecast')
+    const saved = this.ctx.storage.kv.get<Entry>(cacheKey(model))
     if (saved?.start === start) {
       console.info({ event: 'hit', areaId, model })
       return saved
@@ -93,7 +97,7 @@ export class ForecastCache extends DurableObject {
     // Reject invalid units, times and grid coordinates before sharing an upstream response.
     parseRegion(JSON.parse(json), start, model, requested, origin, fetchedAt)
     const entry = { start, fetchedAt, json }
-    this.ctx.storage.kv.put('forecast', entry)
+    this.ctx.storage.kv.put(cacheKey(model), entry)
     console.info({ event: 'refresh', areaId, model, fetchedAt })
     return entry
   }

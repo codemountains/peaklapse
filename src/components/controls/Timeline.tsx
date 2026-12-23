@@ -1,10 +1,11 @@
 import { Clock3, CloudRain, Pause, Play, Sunrise, Sunset, Thermometer, Wind } from 'lucide-react'
 import { memo, useRef } from 'react'
 import { useSimulation } from '../../stores/simulation'
-import { HOUR, LAST_HOUR, japanTime } from '../../stores/forecast'
+import { HOUR, LAST_HOUR, japanTime, lastValidHour, models } from '../../stores/forecast'
 import type { ForecastRegion } from '../../weather/openMeteo'
 import { hourlyWeather, pointWeather } from '../../weather/point'
 import { jstStamp, jstTime } from '../clock'
+import { ForecastLimit } from '../ForecastLimit'
 import { daylightHours } from '../../engine/atmosphere/SunController'
 import './timeline.css'
 
@@ -72,7 +73,13 @@ function localInput(ms: number) {
   return `${date}T${jstTime(minutes)}`
 }
 
-function TimeJump({ startMs, disabled }: { startMs: number; disabled: boolean }) {
+const TimeJump = memo(function TimeJump({
+  startMs,
+  series,
+}: {
+  startMs: number
+  series: ForecastRegion | null
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const endMs = startMs + LAST_HOUR * HOUR
@@ -83,7 +90,7 @@ function TimeJump({ startMs, disabled }: { startMs: number; disabled: boolean })
         aria-label="時刻を指定"
         title="時刻を指定"
         className="jump-control"
-        disabled={disabled}
+        disabled={!series}
         onClick={() => {
           useSimulation.setState({ playing: false })
           const { index } = useSimulation.getState().forecast
@@ -92,7 +99,7 @@ function TimeJump({ startMs, disabled }: { startMs: number; disabled: boolean })
         }}
       >
         <Clock3 size={16} />
-        <span>時刻</span>
+        <span>日時</span>
       </button>
       <dialog
         ref={dialog}
@@ -122,13 +129,19 @@ function TimeJump({ startMs, disabled }: { startMs: number; disabled: boolean })
             />
           </label>
           <p>
-            {jstStamp(startMs)} 〜 {jstStamp(endMs)}
+            選択範囲 {jstStamp(startMs)} 〜 {jstStamp(endMs)}
+            {series && (
+              <>
+                <br />
+                {models[series.model]} <ForecastLimit series={series} suffix="まで" />
+              </>
+            )}
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => dialog.current?.close()}>
               キャンセル
             </button>
-            <button type="submit" disabled={disabled}>
+            <button type="submit" disabled={!series}>
               移動
             </button>
           </div>
@@ -136,23 +149,21 @@ function TimeJump({ startMs, disabled }: { startMs: number; disabled: boolean })
       </dialog>
     </>
   )
-}
+})
 
-function SolarMarker({ at, dawn, start }: { at: number | null; dawn?: boolean; start?: number }) {
+function SolarMarker({ at, dawn, dayStart }: { at: number | null; dawn?: boolean; dayStart?: number }) {
   if (at === null || !Number.isFinite(at)) return null
   const Icon = dawn ? Sunrise : Sunset
-  const forecast = start !== undefined
-  const delta = at - (start ?? 0)
-  if (forecast && (delta < 0 || delta > LAST_HOUR * 60)) return null
-  const index = delta / 60
+  const forecast = dayStart !== undefined
+  const index = (dayStart ?? 0) + at / 60
+  if (forecast && (index < 0 || index > LAST_HOUR)) return null
   const event = dawn ? '日の出' : '日の入り'
   const label = `${event} ${jstTime(at)}に移動`
-  const position = forecast ? delta / (LAST_HOUR * 60) : at / 1440
   return (
     <button
       type="button"
       className="solar-marker flex items-center gap-1"
-      style={{ left: `clamp(30px, ${position * 100}%, 100% - 30px)` }}
+      style={forecast ? undefined : { left: `clamp(30px, ${(at / 1440) * 100}%, 100% - 30px)` }}
       aria-label={label}
       title={label}
       onClick={() => {
@@ -169,15 +180,78 @@ function SolarMarker({ at, dawn, start }: { at: number | null; dawn?: boolean; s
 
 const SolarEvents = memo(function SolarEvents({ startMs }: { startMs: number }) {
   const origin = useSimulation((s) => s.area.peaks[0])
-  const { date, minutes } = japanTime(startMs)
-  const today = daylightHours(date, origin)
-  const next = daylightHours(japanTime(startMs + 24 * HOUR).date, origin)
+  const date = useSimulation((s) => s.date)
+  // Show one pair for the selected JST day, even on a narrow screen.
+  // If today's sunset has already passed at load time, offer tomorrow's pair.
+  let dayStart = (Date.parse(date + 'T00:00:00+09:00') - startMs) / HOUR
+  let events = daylightHours(date, origin)
+  if (events.sunset !== null && dayStart + events.sunset / 60 < 0) {
+    dayStart += 24
+    events = daylightHours(japanTime(startMs + dayStart * HOUR).date, origin)
+  }
+  if (events.sunrise !== null && dayStart + events.sunrise / 60 > LAST_HOUR) return null
   return (
     <>
-      <SolarMarker dawn at={today.sunrise} start={minutes} />
-      <SolarMarker at={today.sunset} start={minutes} />
-      <SolarMarker dawn at={next.sunrise} start={minutes - 1440} />
-      <SolarMarker at={next.sunset} start={minutes - 1440} />
+      <span>{jstStamp(startMs + dayStart * HOUR).slice(0, 5)}</span>
+      <SolarMarker dawn at={events.sunrise} dayStart={dayStart} />
+      <SolarMarker at={events.sunset} dayStart={dayStart} />
+    </>
+  )
+})
+
+const ForecastDays = memo(function ForecastDays({ startMs }: { startMs: number }) {
+  // Align the separators with midnight in Japan. The first and last days
+  // may be shorter than 24 hours, even when the forecast spans a full week.
+  const days = []
+  for (let hour = -japanTime(startMs).minutes / 60; hour < LAST_HOUR; hour += 24) {
+    const date = japanTime(startMs + hour * HOUR).date
+    const width = Math.min(hour + 24, LAST_HOUR) - Math.max(hour, 0)
+    days.push(
+      <div key={date} style={{ flex: width }}>
+        <span>
+          <span className="month">{date.slice(5, 7)}/</span>
+          {date.slice(-2)}
+          <span className="weekday">({'日月火水木金土'[new Date(date).getUTCDay()]})</span>
+        </span>
+      </div>,
+    )
+  }
+  return (
+    <div className="forecast-days" aria-hidden="true">
+      {days}
+    </div>
+  )
+})
+
+const ForecastTrack = memo(function ForecastTrack({
+  startMs,
+  series,
+}: {
+  startMs: number
+  series: ForecastRegion | null
+}) {
+  const last = series ? lastValidHour(series) : -1
+  return (
+    <>
+      <ForecastDays startMs={startMs} />
+      {series && (
+        <>
+          <div className="forecast-events flex items-center">
+            <SolarEvents startMs={startMs} />
+            <span className="ml-auto">
+              <ForecastLimit series={series} suffix="まで" />
+            </span>
+          </div>
+          <Trends series={series} />
+          {last < LAST_HOUR && (
+            <div
+              className="forecast-gap"
+              style={{ left: `${(Math.max(last, 0) / LAST_HOUR) * 100}%` }}
+              aria-hidden="true"
+            />
+          )}
+        </>
+      )}
     </>
   )
 })
@@ -194,11 +268,12 @@ export function Timeline() {
   const action = playing ? '一時停止' : '時刻を再生'
   const value = mock ? minutes : index
   const max = mock ? 1439 : LAST_HOUR
+  const last = series ? lastValidHour(series) : -1
   const position = `${(value / max) * 100}%`
   const label = mock ? jstTime(minutes) : jstStamp(startMs + Math.round(index * HOUR))
   const Icon = playing ? Pause : Play
   function togglePlay() {
-    if (!mock && !playing && index === LAST_HOUR) useSimulation.getState().selectHour(0, true)
+    if (!mock && !playing && index === last) useSimulation.getState().selectHour(0, true)
     else useSimulation.setState({ playing: !playing })
   }
   const play = (
@@ -206,7 +281,7 @@ export function Timeline() {
       type="button"
       className="play-control grid place-items-center"
       onClick={togglePlay}
-      disabled={!mock && !series}
+      disabled={!mock && (!field || last <= 0)}
       aria-label={action}
       title={action}
     >
@@ -229,7 +304,7 @@ export function Timeline() {
           ))}
           <div className="time-actions">
             {play}
-            <TimeJump startMs={startMs} disabled={!series} />
+            <TimeJump startMs={startMs} series={series} />
           </div>
         </div>
       )}
@@ -240,16 +315,19 @@ export function Timeline() {
             <SolarMarker at={sunset} />
           </>
         ) : (
-          series && <SolarEvents startMs={startMs} />
+          <ForecastTrack series={series} startMs={startMs} />
         )}
-        {!mock && series && <Trends series={series} />}
         <div className="rail" aria-hidden="true">
           <div style={{ width: position }} />
         </div>
         <input
           type="range"
           aria-label={mock ? 'シミュレーション時刻' : '予報対象時刻'}
-          aria-description={mock ? undefined : '矢印キーで1時間、Shiftと矢印キーで1分移動'}
+          aria-description={
+            mock
+              ? undefined
+              : '矢印キーで1時間、Shiftと矢印キーで1分、PageUpで翌日、PageDownで前日へ移動'
+          }
           aria-valuetext={`${label} JST`}
           min={0}
           step={mock ? 1 : 'any'}
@@ -258,6 +336,11 @@ export function Timeline() {
           disabled={!mock && !series}
           onKeyDown={(event) => {
             if (mock) return
+            if (event.key === 'PageUp' || event.key === 'PageDown') {
+              event.preventDefault()
+              useSimulation.getState().selectHour(index + (event.key === 'PageUp' ? 24 : -24))
+              return
+            }
             const direction = ['ArrowRight', 'ArrowUp'].includes(event.key)
               ? 1
               : ['ArrowLeft', 'ArrowDown'].includes(event.key)
@@ -280,13 +363,15 @@ export function Timeline() {
         >
           {label}
         </span>
-        <div className="time-ticks absolute inset-x-0 bottom-0" aria-hidden="true">
-          {(mock ? [0, 6, 12, 18, 24] : [0, 6, 12, 18, LAST_HOUR]).map((hour) => (
-            <span key={hour} style={{ left: `${(100 * hour) / (mock ? 24 : LAST_HOUR)}%` }}>
-              {jstTime(mock ? hour * 60 : japanTime(startMs + hour * HOUR).minutes)}
-            </span>
-          ))}
-        </div>
+        {mock && (
+          <div className="time-ticks absolute inset-x-0 bottom-0" aria-hidden="true">
+            {[0, 6, 12, 18, 24].map((hour) => (
+              <span key={hour} style={{ left: `${(100 * hour) / 24}%` }}>
+                {jstTime(hour * 60)}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

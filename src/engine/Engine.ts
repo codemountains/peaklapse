@@ -271,7 +271,7 @@ export class Engine {
           lastRead = now
           const { x, y, z } = camera.position
           Object.assign(canvas.dataset, {
-            model: state.mock ? 'mock' : state.forecast.model,
+            model: state.mock ? 'mock' : field ? state.forecast.model : '',
             minute: Math.round(state.forecast.index * 60),
             x,
             z,

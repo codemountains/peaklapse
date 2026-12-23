@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { areas } from '../src/utils/geo'
+import { areas, defaultArea } from '../src/utils/geo'
+import { HOUR, parseRegion } from '../src/weather/forecastApi'
+import { forecastFrame, lastValidHour } from '../src/stores/forecast'
+import { extendForecast } from './fixtures/forecast'
 import msm from './fixtures/jma_msm.json'
 import gfs from './fixtures/gfs.json'
 import ifs from './fixtures/ecmwf_ifs.json'
@@ -21,6 +24,61 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+describe('モデル別の3D予報期限', () => {
+  const origin = defaultArea.peaks[0]
+
+  it.each([
+    ['jma_msm', extendForecast(msm, 96, start, 64), 63],
+    ['gfs', extendForecast(gfs), 167],
+    ['ecmwf_ifs', extendForecast(ifs), 167],
+    ['ecmwf_ifs', extendForecast(ifs, 145), 144],
+  ] as const)('%s の最終正時とその1分後を区別する（%#）', (model, row, last) => {
+    const series = parseRegion(row, start, model, 1, origin, start)
+    expect(lastValidHour(series)).toBe(last)
+    const at = (index: number) => forecastFrame(model, start, index, series).forecast
+    expect(at(last - 1 / 60).field).not.toBeNull()
+    expect(at(last).sample?.validAt).toBe(new Date(start + last * HOUR).toISOString())
+    expect(at(last).field?.count).toBe(1)
+    expect(at(last + 1 / 60)).toMatchObject({
+      model,
+      index: last + 1 / 60,
+      outOfRange: true,
+      error: null,
+      field: null,
+      sample: null,
+      profile: null,
+      layer: null,
+      cells: [],
+    })
+  })
+
+  it('地上の値だけ残る末尾を除き、周辺の有効格子と途中の欠損を区別する', () => {
+    const summit = extendForecast(msm, 96, start, 35)
+    const east = { ...extendForecast(msm, 96), longitude: 137.75 }
+    east.hourly.wind_speed_700hPa.fill(null, 42)
+    east.hourly.cloud_cover_850hPa[38] = null
+    east.hourly.precipitation[41] = null
+    const series = parseRegion([summit, east], start, 'jma_msm', 2, origin, start)
+    const at = (index: number) => forecastFrame('jma_msm', start, index, series).forecast
+    expect(lastValidHour(series)).toBe(41)
+    expect(at(38)).toMatchObject({ field: null, outOfRange: false })
+    expect(at(41)).toMatchObject({ field: { count: 1 }, profile: null, outOfRange: false })
+    expect(at(41 + 1 / 60)).toMatchObject({ field: null, outOfRange: true })
+    expect(at(95).cells).toEqual([])
+  })
+
+  it('有効な格子がない場合も選択日時を保ち、気象を表示しない', () => {
+    const series = parseRegion(extendForecast(msm, 96, start, 0), start, 'jma_msm', 1, origin, start)
+    expect(lastValidHour(series)).toBe(-1)
+    expect(forecastFrame('jma_msm', start, 0, series).forecast).toMatchObject({
+      index: 0,
+      field: null,
+      sample: null,
+      cells: [],
+    })
+  })
 })
 
 it('周辺の山の URL で起動すると山を映すコマンドと山域に合った予報を使う', async () => {

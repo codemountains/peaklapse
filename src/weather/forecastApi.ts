@@ -51,7 +51,14 @@ export function modelPressureLevels(model: ForecastModel): readonly number[] {
 
 const modelIds = { jma_msm: 'jma_msm', gfs: 'gfs_global', ecmwf_ifs: 'ecmwf_ifs025' } as const
 export const HOUR = 3_600_000
-export const FORECAST_HOURS = 24
+export const FORECAST_HOURS = 7 * 24
+
+// Request at most four days of MSM pressure levels. The actual end varies by
+// run and variable and must be determined from the returned profiles.
+export function requestedHours(model: ForecastModel) {
+  return model === 'jma_msm' ? 4 * 24 : FORECAST_HOURS
+}
+
 const levelUnits = {
   geopotential_height: 'm',
   cloud_cover: '%',
@@ -78,15 +85,21 @@ function parseHours(
   }
   const { hourly, hourly_units: units } = raw
   const { time } = hourly
-  if (units.time !== 'iso8601' || !Array.isArray(time) || time.length !== FORECAST_HOURS) {
-    throw new Error('24時間分の予報時刻を確認できません')
+  if (
+    !Array.isArray(time) ||
+    units.time !== 'iso8601' ||
+    !time.length ||
+    time.length > requestedHours(model)
+  ) {
+    throw new Error('予報時刻を確認できません')
   }
+  const count = time.length
 
   // A missing variable is different from a misaligned series or a unit mismatch.
   function read(name: string, unit: string, index: number): number | null {
     const values = hourly[name]
     if (values === undefined) return null
-    if (!Array.isArray(values) || values.length !== FORECAST_HOURS || units[name] !== unit) {
+    if (!Array.isArray(values) || values.length !== count || units[name] !== unit) {
       throw new Error(`予報データの件数または単位が不正です（${name}）`)
     }
     const value: unknown = values[index]
@@ -166,6 +179,9 @@ export function parseRegion(
     byPosition.set(key, { origin, model, fetchedAt, hours, raw: row })
   }
   const cells = Array.from(byPosition.values())
+  if (cells.some((cell) => cell.hours.length !== cells[0].hours.length)) {
+    throw new Error('予報格子の対象期間が一致しません')
+  }
   const missing = requested - rows.filter((row) => row !== null).length
   return { ...cells[0], cells, requested, missing }
 }
@@ -182,7 +198,7 @@ export function forecastQuery(model: ForecastModel, startMs: number, origin: Ori
     ),
     ...Object.keys(surfaceUnits),
   ]
-  // Explicit UTC boundaries keep the same 24 valid times across a model switch at the hour.
+  // Use the same UTC origin for every model, independent of API day defaults.
   const points = forecastPoints(model, origin)
   const params = new URLSearchParams({
     latitude: points.map((p) => p.lat).join(','),
@@ -192,11 +208,11 @@ export function forecastQuery(model: ForecastModel, startMs: number, origin: Ori
     elevation: points.map(() => 'nan').join(','),
     timezone: 'GMT',
     start_hour: new Date(startMs).toISOString().slice(0, 16),
-    end_hour: new Date(startMs + (FORECAST_HOURS - 1) * HOUR).toISOString().slice(0, 16),
+    end_hour: new Date(startMs + (requestedHours(model) - 1) * HOUR).toISOString().slice(0, 16),
     wind_speed_unit: 'ms',
     hourly: variables.join(','),
     models: modelIds[model],
   })
-  // A 24-hour query costs one call per location per ten variables. Use integer tenths.
+  // Up to 14 days per call per ten variables and location. Use integer tenths.
   return { params, requested: points.length, tenths: points.length * Math.max(10, variables.length) }
 }

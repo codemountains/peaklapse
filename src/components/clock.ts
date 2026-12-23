@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { stopForecast, useSimulation } from '../stores/simulation'
-import { currentHour, HOUR, japanTime } from '../stores/forecast'
+import { currentHour, HOUR, japanTime, lastValidHour } from '../stores/forecast'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -58,7 +58,11 @@ export function usePlayback() {
         const state = useSimulation.getState()
         if (state.playing) {
           if (state.mock) state.advance(whole)
-          else state.selectHour(state.forecast.index + whole / 60, true)
+          else if (state.forecast.series) {
+            // A slow frame may advance multiple minutes across the last usable hour.
+            const end = lastValidHour(state.forecast.series)
+            state.selectHour(Math.min(end, state.forecast.index + whole / 60), true)
+          }
         }
       }
       handle = requestAnimationFrame(tick)

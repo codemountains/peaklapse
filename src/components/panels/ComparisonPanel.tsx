@@ -8,6 +8,7 @@ import { pointParameter, type SelectedPoint } from '../../stores/share'
 import type { ForecastModel, ForecastRegion } from '../../weather/openMeteo'
 import type { WeatherField } from '../../weather/spatial'
 import { jstStamp } from '../clock'
+import { ForecastLimit } from '../ForecastLimit'
 import { Close } from './Fields'
 import './comparison.css'
 
@@ -50,12 +51,19 @@ function useColumns() {
         const source = sources[model]
         const series = active ? forecast.series : typeof source === 'object' ? source : null
         const error = active ? forecast.error : typeof source === 'string' ? source : null
-        const field = active
-          ? forecast.field
+        const frame = active
+          ? forecast
           : series
-            ? forecastFrame(model, forecast.startMs, forecast.index, series).forecast.field
+            ? forecastFrame(model, forecast.startMs, forecast.index, series).forecast
             : null
-        const status = series ? pointStatus(series, field, point) : error ? '取得失敗' : '取得中'
+        const field = frame?.field ?? null
+        const status = frame?.outOfRange
+          ? '予報範囲外'
+          : series
+            ? pointStatus(series, field, point)
+            : error
+              ? '取得失敗'
+              : '取得中'
         return { model, active, status, series, error, value: pointWeather(field, point) }
       }),
     [forecast, sources, point],
@@ -119,6 +127,14 @@ function ComparisonTable() {
                 </time>
               )}
               {status && <strong title={error ?? undefined}>{status}</strong>}
+            </td>
+          ))}
+        </tr>
+        <tr className="forecast-ends">
+          <th scope="row">最終 JST</th>
+          {columns.map(({ model, active, series }) => (
+            <td key={model} data-active={active}>
+              {series ? <ForecastLimit series={series} /> : '—'}
             </td>
           ))}
         </tr>

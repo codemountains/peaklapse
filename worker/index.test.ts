@@ -2,12 +2,30 @@ import { exports } from 'cloudflare:workers'
 import { abortAllDurableObjects, reset, runInDurableObject } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forecastQuery, HOUR } from '../src/weather/forecastApi'
+import { extendForecast } from '../tests/fixtures/forecast'
+import gfs from '../tests/fixtures/gfs.json'
 import msm from '../tests/fixtures/jma_msm.json'
 
 const start = Date.parse(msm.hourly.time[0] + 'Z')
 const request = (query = 'area=yari&model=jma_msm') =>
   exports.default.fetch('https://example.invalid/api/forecast?' + query)
 const upstream = vi.fn<typeof fetch>()
+
+// Exercise storage and RPC with the full 25-location payload.
+function msmRegion(startMs: number, validHours: number) {
+  const row = extendForecast(msm, 96, startMs, validHours)
+  const { params } = forecastQuery('jma_msm', startMs, { lat: msm.latitude, lon: msm.longitude })
+  const longitudes = params.get('longitude')!.split(',').map(Number)
+  return params
+    .get('latitude')!
+    .split(',')
+    .map((lat, i) => ({
+      ...row,
+      location_id: i,
+      latitude: Number(lat),
+      longitude: longitudes[i],
+    }))
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -33,11 +51,26 @@ describe('ステージングの予報 API', () => {
     expect(upstream).not.toHaveBeenCalled()
   })
 
-  it('同じ時間の同時要求と再確認で元の取得時刻と応答を共有し、正時に取り直す', async () => {
-    upstream.mockImplementation(async () => Response.json(msm))
+  it('同じ正時の旧24時間キャッシュがあってもGFSを7日分取得し、再確認で共有する', async () => {
+    const cache = exports.ForecastCache.getByName('yari:gfs')
+    await runInDurableObject(cache, (_instance, state) => {
+      state.storage.kv.put('forecast', { start, fetchedAt: start, json: JSON.stringify(gfs) })
+    })
+    const week = extendForecast(gfs)
+    upstream.mockImplementationOnce(async () => Response.json(week))
+    const query = 'area=yari&model=gfs'
+    expect(await (await request(query)).json()).toEqual(week)
+    await abortAllDurableObjects()
+    expect(await (await request(query)).json()).toEqual(week)
+    expect(upstream).toHaveBeenCalledTimes(1)
+  })
+
+  it('末尾が欠損したMSMも同時要求と再確認で共有し、正時に取り直す', async () => {
+    const first = msmRegion(start, 42)
+    upstream.mockImplementation(async () => Response.json(first))
     const [a, b] = await Promise.all([request(), request()])
     expect(a.status).toBe(200)
-    expect(await a.json()).toEqual(msm)
+    expect(await a.text()).toBe(JSON.stringify(first))
     expect(b.headers.get('X-Forecast-Fetched-At')).toBe(String(start + 60_000))
     expect(a.headers.get('Cache-Control')).toBe('no-store')
     vi.setSystemTime(start + HOUR - 1)
@@ -51,14 +84,11 @@ describe('ステージングの予報 API', () => {
     vi.setSystemTime(start + HOUR)
     // An old forecast from the upstream must not be served for the new period.
     expect((await request()).status).toBe(502)
-    const time = msm.hourly.time.map((_, i) =>
-      new Date(start + (i + 1) * HOUR).toISOString().slice(0, 16),
-    )
-    upstream.mockImplementationOnce(async () =>
-      Response.json({ ...msm, hourly: { ...msm.hourly, time } }),
-    )
+    const refreshed = msmRegion(start + HOUR, 41)
+    upstream.mockImplementationOnce(async () => Response.json(refreshed))
     const next = await request()
     expect(next.status).toBe(200)
+    expect(await next.text()).toBe(JSON.stringify(refreshed))
     expect(next.headers.get('X-Forecast-Fetched-At')).toBe(String(start + HOUR))
     expect(upstream).toHaveBeenCalledTimes(3)
   })
@@ -93,11 +123,16 @@ describe('ステージングの予報 API', () => {
     expect(await budget.reserve(825)).toBe(true)
   })
 
-  it('3モデルの24時間分は1山域あたり136.5コール相当', () => {
-    const values = (['jma_msm', 'gfs', 'ecmwf_ifs'] as const).map(
-      (model) => forecastQuery(model, start, { lat: 36, lon: 138 }).tenths,
+  it('最大7日分の3モデルは1山域あたり136.5コール相当', () => {
+    const queries = (['jma_msm', 'gfs', 'ecmwf_ifs'] as const).map((model) =>
+      forecastQuery(model, start, { lat: 36, lon: 138 }),
     )
-    expect(values).toEqual([825, 297, 243])
+    expect(queries.map(({ params }) => params.get('end_hour'))).toEqual([
+      '2026-12-27T12:00',
+      '2026-12-30T12:00',
+      '2026-12-30T12:00',
+    ])
+    expect(queries.map(({ tenths }) => tenths)).toEqual([825, 297, 243])
   })
 
   it('監視用の固定イベントだけを受け取る', async () => {
