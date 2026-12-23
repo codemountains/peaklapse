@@ -1,0 +1,146 @@
+.peak-ui .comparison {
+  width: min(368px, calc(100% - var(--right) - var(--edge) - env(safe-area-inset-left)));
+  padding-bottom: 16px;
+}
+.comparison .update-models {
+  margin-left: auto;
+  padding: 9px;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--light);
+}
+.point-control { gap: 8px; }
+.point-control :is(select, button) {
+  min-height: 40px;
+  border-radius: 9px;
+  padding-inline: 9px;
+  background: var(--frost);
+  cursor: pointer;
+}
+.point-control select { min-width: 0; flex: 1; font-weight: 500; }
+.point-control option { background: var(--night); }
+.point-control button { font-size: 12px; gap: 5px; white-space: nowrap; }
+.comparison .point-info { margin: 9px 0 12px; font-size: 11px; color: var(--haze); }
+.point-info b { font-weight: 500; color: var(--snow); }
+.comparison table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: center;
+  font-size: 14px;
+}
+.comparison th { font-size: 12px; font-weight: 500; }
+.comparison th:first-child { text-align: left; width: 22%; color: var(--haze); }
+.comparison tr { border-bottom: 1px solid #ffffff1a; }
+.comparison td { padding-block: 5px; }
+.comparison td[data-active=true] { color: var(--light); background: #ffdcaa14; font-weight: 600; }
+.comparison thead button {
+  position: relative;
+  width: 100%;
+  padding: 6px 0;
+  border-radius: 9px 9px 0 0;
+  line-height: 1.35;
+  background: #ffffff0a;
+}
+.comparison thead button[aria-pressed=true] { color: var(--light); background: #ffdcaa26; }
+.comparison thead svg { position: absolute; bottom: 7px; right: 6px; }
+.comparison thead span, .comparison tfoot strong { display: block; }
+.comparison.compact :is(.point-control, .point-info, tbody, tfoot, .summit-reading, .comparison-help) { display: none; }
+.comparison.compact thead button { border-radius: 9px; }
+.comparison.compact tr { border: 0; }
+.comparison tfoot td { font-size: 12px; color: var(--haze); }
+.comparison tfoot strong { color: var(--light); font-weight: 500; font-size: 10px; }
+.comparison tfoot tr { border: 0; }
+.comparison-help, .summit-reading {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 10px;
+  font-size: 11px;
+  color: var(--haze);
+  line-height: 1.65;
+}
+.summit-reading h3 { color: var(--snow); font-size: 12px; font-weight: 600; margin-bottom: 3px; }
+.summit-reading span { float: right; color: var(--light); font-weight: 500; }
+
+.selected-point {
+  position: absolute;
+  pointer-events: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #fff7df;
+  background: #ffb65d;
+  box-shadow: 0 0 0 6px #ffbd6438, 0 2px 5px #1a2535;
+  transform: translate(-50%, -50%);
+}
+.pick-instruction, .share-notice {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 30px);
+  border-radius: 14px;
+  padding: 6px 8px 6px 16px;
+  pointer-events: auto;
+  gap: 10px;
+  font-size: 13px;
+  z-index: 3;
+}
+.pick-instruction { top: var(--top); }
+.pick-target { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); filter: drop-shadow(0 1px 3px #111); }
+.landscape:has(+ .peak-ui .pick-target) canvas { cursor: crosshair; }
+.share-notice { bottom: calc(var(--bottom) + var(--dock) + 14px); }
+.peak-ui:has(.pick-target) .share-notice { bottom: var(--bottom); }
+.pick-instruction button, .share-notice button { padding: 10px; border-radius: 9px; background: var(--frost); white-space: nowrap; }
+.map-buttons .copy-message {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  background: var(--night);
+  color: var(--light);
+  width: max-content;
+  font-size: 12px;
+  border-radius: 9px;
+  padding: 8px 13px;
+  z-index: 2;
+}
+.map-buttons .share-dialog {
+  margin: auto;
+  width: min(390px, 90vw);
+  background: var(--night);
+  border-radius: 16px;
+  color: var(--snow);
+  padding: 20px;
+}
+.share-dialog::backdrop { background: #0006; }
+.share-dialog input { display: block; margin: 12px 0; padding: 10px; background: var(--frost); border-radius: 8px; width: 100%; user-select: text; }
+.map-buttons .share-dialog button { background: var(--light); color: var(--night); width: auto; padding-inline: 18px; border-radius: 10px; margin-left: auto; }
+@media (hover: hover) {
+  .comparison thead button:hover, .point-control :is(select, button):hover { background-color: #ffffff20; }
+}
+@media (max-width: 840px) {
+  .forecast-actions .distribution-button span { display: none; }
+  .forecast-actions .distribution-button em { position: absolute; top: 100%; }
+}
+@media (max-width: 660px) {
+  .peak-ui:has(.settings-panel) .forecast-actions { visibility: hidden; }
+  .peak-ui .comparison { top: calc(var(--top) + 60px); }
+}
+@media (max-height: 640px) {
+  .peak-ui .comparison {
+    top: var(--top);
+    max-height: calc(100dvh - var(--top) - var(--bottom) - var(--dock) - 10px);
+  }
+  .peak-ui:has(.comparison) .map-tools { visibility: hidden; }
+}
+@media (max-height: 640px) and (max-width: 660px) {
+  .peak-ui:has(.comparison) .peak-heading { visibility: hidden; }
+}
+@media (min-width: 661px) and (max-width: 780px) {
+  .peak-ui:has(.comparison) :is(.forecast-actions, .forecast-summary) { visibility: hidden; }
+}
+@media (max-width: 360px) {
+  .peak-ui .forecast-actions .distribution-button { padding: 9px; }
+  .point-control :is(select, button) { padding-inline: 6px; }
+  .comparison thead svg { right: 2px; }
+  .comparison .point-info { font-size: 10px; }
+}

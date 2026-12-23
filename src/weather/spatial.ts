@@ -24,11 +24,17 @@ export interface WeatherField {
   count: number
 }
 
-export function cellAt(series: ForecastSeries, index: number): ForecastCell {
-  const sample = sampleForecast(series, index)
+export function forecastCell(
+  sample: ForecastCell['sample'],
+  offsets?: ReturnType<typeof windOffsets>,
+): ForecastCell {
   const { x, z } = geoToWorld(sample.lat, sample.lon)
-  const profile = estimateProfile(sample.levels, series.model, windOffsets(series, index))
+  const profile = estimateProfile(sample.levels, sample.model, offsets)
   return { x, z, sample, profile }
+}
+
+export function cellAt(series: ForecastSeries, index: number): ForecastCell {
+  return forecastCell(sampleForecast(series, index), windOffsets(series, index))
 }
 
 // A missing column is not a clear sky. Keep the original cells for inspection,
@@ -100,7 +106,8 @@ export function weatherAt(field: WeatherField, x: number, y: number, z: number) 
     cover = 0,
     haze = 0,
     ceiling = 0
-  let precipitationMm: number | null = 0,
+  let temperatureC: number | null = 0,
+    precipitationMm: number | null = 0,
     snowfallCm: number | null = 0
   for (const {
     cell: { profile, sample },
@@ -112,10 +119,12 @@ export function weatherAt(field: WeatherField, x: number, y: number, z: number) 
     windZ += weight * slice.windZ
     haze += weight * (slice.humidity === null ? 1 : 0.55 + 1.6 * (slice.humidity / 100) ** 3)
     ceiling += weight * (profile.layers.at(-1)?.top ?? profile.top)
+    if (slice.temperatureC === null) temperatureC = null
+    else if (temperatureC !== null) temperatureC += weight * slice.temperatureC
     if (sample.precipitationMm === null) precipitationMm = null
     else if (precipitationMm !== null) precipitationMm += weight * sample.precipitationMm
     if (sample.snowfallCm === null) snowfallCm = null
     else if (snowfallCm !== null) snowfallCm += weight * sample.snowfallCm
   }
-  return { windX, windZ, cover, haze, ceiling, precipitationMm, snowfallCm }
+  return { windX, windZ, cover, haze, ceiling, temperatureC, precipitationMm, snowfallCm }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { EyeOff, Maximize, Minimize, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { INITIAL_VIEW, useSimulation } from '../../stores/simulation'
+import { ShareButton } from './ShareButton'
 
 function Compass() {
   const heading = useSimulation((s) => s.heading)
@@ -70,6 +71,7 @@ interface Props {
 }
 
 export function MapTools({ expanded, onSettings, onHide }: Props) {
+  const mock = useSimulation((s) => s.mock)
   return (
     <nav className="map-tools absolute flex items-center" aria-label="マップ操作">
       <Compass />
@@ -93,6 +95,7 @@ export function MapTools({ expanded, onSettings, onHide }: Props) {
         >
           <SlidersHorizontal size={18} />
         </button>
+        {!mock && <ShareButton />}
         <ScreenButton hide={onHide} />
       </div>
     </nav>

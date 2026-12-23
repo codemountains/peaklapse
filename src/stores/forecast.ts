@@ -14,6 +14,8 @@ export const models = { jma_msm: 'JMA MSM', gfs: 'NOAA GFS', ecmwf_ifs: 'ECMWF I
   ForecastModel,
   string
 >
+export const modelIds = Object.keys(models) as ForecastModel[]
+export const MAX_AGE_MS = 15 * 60_000
 export const spacingKm = { jma_msm: 11, gfs: 25, ecmwf_ifs: 25 } satisfies Record<ForecastModel, number>
 export const resolution = {
   jma_msm: `0.1° · 約${spacingKm.jma_msm} km · 3時間`,
@@ -75,53 +77,52 @@ export function forecastFrame(
   return { forecast, ...japanTime(startMs + minute * 60_000) }
 }
 
-// One 24-hour response per model for the current Yari window. Only successful
-// responses are cached. Selecting a different model cancels an unfinished request.
+// Keep the other requests alive only while the comparison is open. Switching
+// to an in-flight model then reuses the very same response for the scene.
 export class ForecastLoader {
   private readonly provider = new OpenMeteoWeatherProvider()
-  private readonly cache = new Map<ForecastModel, ForecastRegion>()
-  private active?: AbortController
+  private readonly active = new Map<
+    ForecastModel,
+    { controller: AbortController; promise: Promise<void> }
+  >()
 
-  cancel() {
-    this.active?.abort()
-    this.active = undefined
+  cancel(except?: ForecastModel) {
+    for (const [model, { controller }] of this.active) {
+      if (model === except) continue
+      controller.abort()
+      this.active.delete(model)
+    }
   }
 
-  cached(model: ForecastModel, startMs: number) {
-    const series = this.cache.get(model)
-    if (
-      series &&
-      Date.parse(series.hours[0].validAt) === startMs &&
-      Date.now() - series.fetchedAt < 15 * 60_000
-    )
-      return series
-    return null
-  }
-
-  async fetch(
+  fetch(
     model: ForecastModel,
     startMs: number,
+    force: boolean,
     receive: (result: ForecastRegion | string) => void,
   ) {
-    this.cache.delete(model)
+    const pending = this.active.get(model)
+    if (pending && !force) return pending.promise
+    pending?.controller.abort()
     const controller = new AbortController()
-    this.active = controller
+    const promise = this.load(model, startMs, controller).then((result) => {
+      if (controller !== this.active.get(model)?.controller) return
+      this.active.delete(model)
+      receive(result)
+    })
+    this.active.set(model, { controller, promise })
+    return promise
+  }
+
+  private async load(model: ForecastModel, startMs: number, controller: AbortController) {
     const timeout = setTimeout(() => controller.abort(), 15_000)
-    let result: ForecastRegion | string
     try {
-      const series = await this.provider.load(model, startMs, controller.signal)
-      if (controller !== this.active) return
-      this.cache.set(model, series)
-      result = series
+      return await this.provider.load(model, startMs, controller.signal)
     } catch {
-      if (controller !== this.active) return
-      result = controller.signal.aborted
+      return controller.signal.aborted
         ? '予報の取得がタイムアウトしました'
         : '予報を取得できませんでした'
     } finally {
       clearTimeout(timeout)
-      if (controller === this.active) this.active = undefined
     }
-    receive(result)
   }
 }

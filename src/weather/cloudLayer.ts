@@ -110,6 +110,11 @@ export function verticalSample(profile: CloudProfile, height: number) {
   const t = Math.max(0, Math.min(1, (height - a.height) / (b.height - a.height)))
   const f = Math.max(0, Math.min(1, (t - 0.22) / 0.56))
   const mix = (x: number, y: number, k = t) => x + (y - x) * k
+  const mixOptional = (x: number | null, y: number | null) => {
+    if (t === 0) return x
+    if (t === 1) return y
+    return x === null || y === null ? null : mix(x, y)
+  }
   const cover = mix(a.cover, b.cover, f * f * (3 - 2 * f))
   // Clear air should not drag the edge of a deck along with a distant jet.
   // Interpolate accumulated displacement in proportion to cloud cover.
@@ -117,14 +122,12 @@ export function verticalSample(profile: CloudProfile, height: number) {
   const drift = weight > 0 ? (t * b.cover) / weight : t
   return {
     cover: height < profile.base || height > profile.top ? 0 : cover,
-    humidity:
-      a.humidity === null || b.humidity === null
-        ? t === 0
-          ? a.humidity
-          : t === 1
-            ? b.humidity
-            : null
-        : mix(a.humidity, b.humidity),
+    humidity: mixOptional(a.humidity, b.humidity),
+    // Do not extrapolate a pressure-level temperature down to the valley floor.
+    temperatureC:
+      height < a.height || height > b.height
+        ? null
+        : mixOptional(a.level.temperatureC, b.level.temperatureC),
     windX: mix(a.wind.x, b.wind.x),
     windZ: mix(a.wind.z, b.wind.z),
     x: mix(a.driftX, b.driftX, drift),

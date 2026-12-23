@@ -1,9 +1,12 @@
 import { Vector3, type PerspectiveCamera } from 'three/webgpu'
+import type { SelectedPoint } from '../stores/share'
 import { peaks } from '../utils/geo'
 import type { TerrainManager } from './terrain/TerrainManager'
 
 export class PeakLabels {
   private readonly group = document.createElement('div')
+  private readonly marker = document.createElement('span')
+  private readonly selected = new Vector3()
   private readonly points = peaks.map((p) => {
     const element = document.createElement('span')
     element.textContent = p.name + ' ' + p.elevation.toLocaleString('ja-JP') + ' m'
@@ -15,34 +18,55 @@ export class PeakLabels {
 
   constructor(container: HTMLElement) {
     this.group.className = 'summits'
-    container.append(this.group)
+    this.marker.className = 'selected-point'
+    this.marker.setAttribute('aria-hidden', 'true')
+    this.marker.hidden = true
+    container.append(this.group, this.marker)
   }
-  update(show: boolean, camera: PerspectiveCamera, terrain: TerrainManager, time: number) {
-    if (!show) {
-      this.group.hidden = true
-      return
+
+  private project(target: Vector3, camera: PerspectiveCamera, terrain: TerrainManager) {
+    const projected = this.temp.copy(target).project(camera)
+    if (Math.abs(projected.z) > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return null
+    const x = ((projected.x + 1) * innerWidth) / 2
+    const y = ((1 - projected.y) * innerHeight) / 2
+    for (let i = 1; i < 70; i++) {
+      const p = this.temp.lerpVectors(camera.position, target, i / 70)
+      if (terrain.heightAt(p.x, p.z) > p.y + 6) return null
     }
+    return { x, y }
+  }
+
+  update(
+    show: boolean,
+    camera: PerspectiveCamera,
+    terrain: TerrainManager,
+    time: number,
+    point: SelectedPoint | null,
+  ) {
+    this.group.hidden = !show
+    if (!point) this.marker.hidden = true
+    if (!show && !point) return
     if (time - this.last < 50) return
     this.last = time
-    this.group.hidden = false
+    if (point) {
+      const { x, z, elevation } = point
+      this.selected.set(x, Math.max(elevation, terrain.heightAt(x, z)), z)
+      const screen = this.project(this.selected, camera, terrain)
+      this.marker.hidden = !screen
+      if (screen) {
+        this.marker.style.left = Math.round(screen.x) + 'px'
+        this.marker.style.top = Math.round(screen.y) + 'px'
+      }
+    }
+    if (!show) return
     const taken: number[][] = []
     for (const { target, element } of this.points) {
-      const projected = this.temp.copy(target).project(camera)
+      const screen = this.project(target, camera, terrain)
       element.hidden = true
-      if (Math.abs(projected.z) > 1 || Math.abs(projected.x) > 0.94 || Math.abs(projected.y) > 0.9)
-        continue
-      const x = ((projected.x + 1) * innerWidth) / 2,
-        y = ((1 - projected.y) * innerHeight) / 2
+      if (!screen) continue
+      const { x, y } = screen
+      if (Math.abs(x / innerWidth - 0.5) > 0.47 || Math.abs(y / innerHeight - 0.5) > 0.45) continue
       if (taken.some(([a, b]) => Math.abs(a - x) < 130 && Math.abs(b - y) < 45)) continue
-      let hidden = false
-      for (let i = 1; i < 70; i++) {
-        const p = this.temp.lerpVectors(camera.position, target, i / 70)
-        if (terrain.heightAt(p.x, p.z) > p.y + 6) {
-          hidden = true
-          break
-        }
-      }
-      if (hidden) continue
       taken.push([x, y])
       element.style.transform =
         'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-155%)'
@@ -51,5 +75,6 @@ export class PeakLabels {
   }
   dispose() {
     this.group.remove()
+    this.marker.remove()
   }
 }

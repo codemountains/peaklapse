@@ -1,0 +1,235 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronUp, ChevronDown, MapPin, RefreshCw } from 'lucide-react'
+import { useSimulation } from '../../stores/simulation'
+import { forecastFrame, HOUR, MAX_AGE_MS, modelIds, models } from '../../stores/forecast'
+import { peaks, worldToGeo } from '../../utils/geo'
+import { pointWeather, type PointWeather } from '../../weather/point'
+import type { SelectedPoint } from '../../stores/share'
+import type { ForecastModel, ForecastRegion } from '../../weather/openMeteo'
+import type { WeatherField } from '../../weather/spatial'
+import { jstStamp } from '../clock'
+import { Close } from './Fields'
+import './comparison.css'
+
+const number = (value: number | null, digits = 1) => (value === null ? '—' : value.toFixed(digits))
+const directions = ['北', '北東', '東', '南東', '南', '南西', '西', '北西']
+const readings: [string, string, (data: PointWeather) => string][] = [
+  ['気温', '°C', (d) => number(d.temperatureC)],
+  ['風速', 'm/s', (d) => number(d.windSpeedMs)],
+  [
+    '風向',
+    '',
+    (d) =>
+      d.windFromDeg === null
+        ? d.windSpeedMs === 0
+          ? '静穏'
+          : '—'
+        : directions[Math.round(d.windFromDeg / 45) % 8],
+  ],
+  ['雲量', '%', (d) => number(d.cloudCoverPct, 0)],
+  ['降水', 'mm', (d) => number(d.precipitationMm)],
+  ['降雪', 'cm', (d) => number(d.snowfallCm)],
+]
+
+function pointStatus(series: ForecastRegion, field: WeatherField | null, point: SelectedPoint) {
+  if (!field) return '欠損'
+  if (series.missing > 0 || field.count < series.cells.length) return '一部欠損'
+  if (point.x < field.west || point.x > field.east || point.z < field.north || point.z > field.south)
+    return '端の格子'
+  return null
+}
+
+function useColumns() {
+  const forecast = useSimulation((s) => s.forecast)
+  const sources = useSimulation((s) => s.sources)
+  const point = useSimulation((s) => s.point)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return useMemo(
+    () =>
+      modelIds.map((model) => {
+        const active = model === forecast.model
+        const source = sources[model]
+        const series = active ? forecast.series : typeof source === 'object' ? source : null
+        const error = active ? forecast.error : typeof source === 'string' ? source : null
+        const field = active
+          ? forecast.field
+          : series
+            ? forecastFrame(model, forecast.startMs, forecast.index, series).forecast.field
+            : null
+        const status = series ? pointStatus(series, field, point) : error ? '取得失敗' : '取得中'
+        const stale = series && now - series.fetchedAt >= MAX_AGE_MS
+        return { model, active, status, series, stale, value: pointWeather(field, point) }
+      }),
+    [forecast, sources, point, now],
+  )
+}
+
+function ComparisonTable() {
+  const columns = useColumns()
+  const select = (model: ForecastModel) => void useSimulation.getState().loadForecast(model)
+  return (
+    <table aria-label="地点別の予報モデル比較">
+      <thead>
+        <tr>
+          <th scope="col">モデル</th>
+          {columns.map(({ model, active }) => (
+            <th key={model} scope="col" data-active={active}>
+              <button
+                type="button"
+                aria-pressed={active}
+                aria-label={models[model] + ' を3Dに表示'}
+                onClick={() => {
+                  if (!active) select(model)
+                }}
+              >
+                {models[model].split(' ').map((name) => (
+                  <span key={name}>{name}</span>
+                ))}
+                {active && <Check aria-hidden="true" size={12} />}
+              </button>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {readings.map(([label, unit, format]) => (
+          <tr key={label}>
+            <th scope="row">
+              {label} <small>{unit}</small>
+            </th>
+            {columns.map(({ model, active, value }) => (
+              <td key={model} data-active={active}>
+                {format(value)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">取得 JST</th>
+          {columns.map(({ model, active, status, series, stale }) => (
+            <td key={model} data-active={active}>
+              {series && (
+                <time
+                  dateTime={new Date(series.fetchedAt).toISOString()}
+                  title={jstStamp(series.fetchedAt)}
+                >
+                  {jstStamp(series.fetchedAt).slice(-5)}
+                </time>
+              )}
+              {stale && <strong>15分経過</strong>}
+              {status && <strong>{status}</strong>}
+            </td>
+          ))}
+        </tr>
+      </tfoot>
+    </table>
+  )
+}
+
+function Summit() {
+  const { field, model } = useSimulation((s) => s.forecast)
+  const value = pointWeather(field, peaks[0])
+  return (
+    <div className="summit-reading">
+      <h3>
+        槍ヶ岳山頂 3,180 m <span>{models[model]}</span>
+      </h3>
+      <div>
+        気温 {number(value.temperatureC)} °C 風速 {number(value.windSpeedMs)} m/s 降水{' '}
+        {number(value.precipitationMm)} mm
+      </div>
+    </div>
+  )
+}
+
+export function ComparisonPanel({ close }: { close: () => void }) {
+  const [compact, setCompact] = useState(false)
+  const point = useSimulation((s) => s.point)
+  const { model, index, startMs } = useSimulation((s) => s.forecast)
+  const selector = useRef<HTMLSelectElement>(null)
+  useEffect(() => {
+    selector.current?.focus({ preventScroll: true })
+  }, [])
+  const { lat, lon } = worldToGeo(point.x, point.elevation, point.z)
+  const target = jstStamp(startMs + Math.round(index * HOUR))
+  const custom = !peaks.some((p) => p.name === point.name)
+  const end = startMs + Math.ceil(index) * HOUR
+  return (
+    <section
+      id="comparison"
+      className={`glass popup settings-panel comparison${compact ? ' compact' : ''}`}
+      aria-label="地点・モデル比較"
+    >
+      <div className="panel-title flex items-center justify-between">
+        <h2>{compact ? `${point.name} ${target.slice(-5)}` : '地点・モデル比較'}</h2>
+        <button
+          className="update-models flex items-center"
+          type="button"
+          aria-label="全モデルを更新"
+          onClick={() => void useSimulation.getState().loadForecast(model, true)}
+        >
+          <RefreshCw size={14} />
+          更新
+        </button>
+        <button
+          type="button"
+          className="close grid place-items-center"
+          aria-expanded={!compact}
+          aria-label={compact ? '比較表を展開' : '比較表を折りたたむ'}
+          title={compact ? '比較表を展開' : '比較表を折りたたむ'}
+          onClick={() => setCompact(!compact)}
+        >
+          {compact ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+        </button>
+        <Close onClose={close} />
+      </div>
+      <div className="point-control flex items-center">
+        <select
+          ref={selector}
+          value={point.name}
+          aria-label="予報地点"
+          onChange={(e) => {
+            const peak = peaks.find((p) => p.name === e.target.value)
+            if (peak) useSimulation.getState().setPoint(peak)
+          }}
+        >
+          {(custom ? [point, ...peaks] : peaks).map((p) => (
+            <option key={p.name} value={p.name}>
+              {p.name} {Math.round(p.elevation).toLocaleString('ja-JP')} m
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="flex items-center"
+          onClick={() => useSimulation.setState({ picking: true, playing: false, notice: '' })}
+        >
+          <MapPin size={15} />
+          地形から選ぶ
+        </button>
+      </div>
+      <div className="point-info flex items-center justify-between">
+        <span>
+          {lat.toFixed(4)}°N {lon.toFixed(4)}°E
+        </span>
+        <b>{target} JST</b>
+      </div>
+      <ComparisonTable />
+      {point.name !== peaks[0].name && <Summit />}
+      <div className="comparison-help">
+        <p>モデル名を押すと3D表示が切り替わります。</p>
+        <p>気温・風・雲量は指定標高での推定値です。</p>
+        <p>
+          降水・降雪は {jstStamp(end - HOUR)}〜{jstStamp(end).slice(-5)} の地上での合計です。
+        </p>
+        <p>— は欠損または推定範囲外です。</p>
+      </div>
+    </section>
+  )
+}

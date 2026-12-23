@@ -1,4 +1,5 @@
 import { Ray, Vector3 } from 'three/webgpu'
+import { cameraLimits } from './CameraPresets'
 
 export interface Surface {
   heightAt(x: number, z: number): number
@@ -8,12 +9,12 @@ export const eyeHeight = 1.7
 
 export function avoidTerrain(surface: Surface, eye: Vector3) {
   const radius = Math.hypot(eye.x, eye.z)
-  if (radius > 46000) {
-    eye.x *= 46000 / radius
-    eye.z *= 46000 / radius
+  if (radius > cameraLimits.radius) {
+    eye.x *= cameraLimits.radius / radius
+    eye.z *= cameraLimits.radius / radius
   }
   const floor = surface.heightAt(eye.x, eye.z) + eyeHeight
-  eye.y = Math.max(floor, Math.min(22000, eye.y))
+  eye.y = Math.max(floor, Math.min(cameraLimits.altitude, eye.y))
 }
 
 // Start with sub-metre samples near the eye. Bisect only the first intersection

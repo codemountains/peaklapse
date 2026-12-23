@@ -5,15 +5,16 @@ import { LandscapePipeline } from './RenderPipeline'
 import { SunController, daylightHours } from './atmosphere/SunController'
 import { TerrainManager } from './terrain/TerrainManager'
 import { CameraController } from './camera/CameraController'
+import { cameraViews } from './camera/CameraPresets'
 import { WeatherRenderer } from './clouds/WeatherRenderer'
 import { loadNoise } from './clouds/CloudNoise'
 import { shadeTerrain } from './clouds/CloudShadow'
 import { FrameMeter } from './performance/FrameMeter'
 import { useSimulation, type Quality } from '../stores/simulation'
+import { terrainPoint } from '../stores/share'
 import { PeakLabels } from './PeakLabels'
 import { weatherAt } from '../weather/spatial'
 
-const views = ['aerial', 'summit', 'hotaka', 'sea', 'valley'] as const
 const { getState, setState } = useSimulation
 const noClouds = { base: 0, top: 1, coverage: 0, density: 0, windDirection: 0, windSpeed: 0 }
 
@@ -102,10 +103,44 @@ export class Engine {
       await terrain.init()
       signal.throwIfAborted()
 
-      const controls = new CameraController(camera, canvas, terrain)
+      const initial = getState()
+      const controls = new CameraController(camera, canvas, terrain, {
+        view: cameraViews[initial.view],
+        pose: initial.getCameraPose(),
+        picking: () => getState().picking,
+        onPick(hit) {
+          const point = hit && terrainPoint(Math.round(hit.x), Math.round(hit.z), Math.round(hit.y))
+          if (point) getState().setPoint(point)
+          else setState({ notice: '槍ヶ岳から50 km以内の地表を選んでください。' })
+        },
+      })
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (!getState().picking || event.key !== 'Enter' || event.repeat || event.defaultPrevented)
+            return
+          if (
+            event.target instanceof Element &&
+            event.target.closest('button, a, input, select, textarea')
+          )
+            return
+          event.preventDefault()
+          controls.selectCenter()
+        },
+        { signal },
+      )
+      const getCameraPose = () => controls.snapshot()
+      setState({ getCameraPose })
       const labels = new PeakLabels(host)
       this.cleanup.push(
-        () => controls.dispose(),
+        () => {
+          // GPU fallback retains the pose without keeping the old terrain alive.
+          if (getState().getCameraPose === getCameraPose) {
+            const pose = controls.snapshot()
+            setState({ getCameraPose: () => pose })
+          }
+          controls.dispose()
+        },
         () => labels.dispose(),
       )
       const pipeline = new LandscapePipeline(renderer, scene, camera, sun, weather, noise)
@@ -121,7 +156,7 @@ export class Engine {
         { signal },
       )
       let prev = 0,
-        command = 0,
+        command = initial.cameraCommand?.id ?? 0,
         date = '',
         lastRead = 0,
         shadowDirty = true,
@@ -155,7 +190,7 @@ export class Engine {
         if (state.cameraCommand && state.cameraCommand.id !== command) {
           command = state.cameraCommand.id
           if (state.cameraCommand.action === 'north') controls.north()
-          else controls.flyTo(views[state.view])
+          else controls.flyTo(cameraViews[state.view])
         }
 
         terrain.update(camera, canvas.height, quality, state.wireframe)
@@ -209,11 +244,15 @@ export class Engine {
           Math.floor(canvas.height * scale),
         )
         pipeline.render(camera)
-        labels.update(state.labels, camera, terrain, now)
+        const selected =
+          !state.mock && !state.picking && (state.comparing || state.point.name !== '槍ヶ岳')
+        labels.update(state.labels, camera, terrain, now, selected ? state.point : null)
         if (now - lastRead > 50) {
           lastRead = now
           const { x, y, z } = camera.position
           Object.assign(canvas.dataset, {
+            model: state.mock ? 'mock' : state.forecast.model,
+            minute: Math.round(state.forecast.index * 60),
             x,
             z,
             altitude: y,

@@ -1,7 +1,14 @@
 import { Vector3 } from 'three/webgpu'
 import { peaks } from '../../utils/geo'
 
-export type CameraPreset = 'aerial' | 'summit' | 'hotaka' | 'sea' | 'valley'
+export const cameraViews = ['aerial', 'summit', 'hotaka', 'sea', 'valley'] as const
+export type CameraPreset = (typeof cameraViews)[number]
+export const cameraLimits = {
+  radius: 46_000,
+  altitude: 22_000,
+  minDistance: 10,
+  maxDistance: 42_000,
+} as const
 
 // The gazetteer coordinates are rounded to arcseconds. At internal z16 the
 // highest DEM sample in the block lies 15.4 m north-east of that point.

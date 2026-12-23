@@ -1,12 +1,12 @@
 import { it, expect } from 'vitest'
 import { PerspectiveCamera, Ray, Vector3 } from 'three/webgpu'
 import { CameraController } from '../src/engine/camera/CameraController'
-import { summit } from '../src/engine/camera/CameraPresets'
+import { cameraPreset, summit } from '../src/engine/camera/CameraPresets'
 import { pickTerrain } from '../src/engine/camera/TerrainCollision'
 
 const plateau = { heightAt: () => 2600 }
 
-function setup(terrain = plateau) {
+function setup(terrain = plateau, options?: ConstructorParameters<typeof CameraController>[3]) {
   const canvas = Object.assign(new EventTarget(), {
     style: {},
     clientHeight: 800,
@@ -14,9 +14,67 @@ function setup(terrain = plateau) {
     setPointerCapture() {},
   }) as unknown as HTMLCanvasElement
   const camera = new PerspectiveCamera(46, 1.5, 0.7, 90000)
-  const controls = new CameraController(camera, canvas, terrain)
+  const controls = new CameraController(camera, canvas, terrain, options)
   return { canvas, camera, controls }
 }
+
+it('飛行中の視点を復元しても、カメラの位置と向きが変わらない', () => {
+  const original = setup()
+  original.controls.flyTo('summit')
+  original.controls.update(0.8)
+  const pose = original.controls.snapshot()
+  const restored = setup(plateau, { pose, view: 'summit' })
+  restored.controls.update(1)
+  expect(restored.camera.position.distanceTo(original.camera.position)).toBeLessThan(1e-6)
+  expect(restored.camera.quaternion.angleTo(original.camera.quaternion)).toBeLessThan(1e-6)
+  original.controls.update(1)
+  expect(restored.camera.position.distanceTo(original.camera.position)).toBeGreaterThan(100)
+  expect(restored.camera.position).toEqual(pose.eye)
+  original.controls.dispose()
+  restored.controls.dispose()
+})
+
+it('粗いDEMが共有視点を覆っても、高精細なタイルの到着後に元の高さへ戻る', () => {
+  let altitude = 3100
+  const pose = cameraPreset('sea', false)
+  const { camera, controls } = setup({ heightAt: () => altitude }, { pose })
+  expect(camera.position.y).toBeCloseTo(altitude + 1.7)
+  altitude = 3000
+  controls.update(1)
+  expect(camera.position.y).toBeCloseTo(pose.eye.y)
+  controls.flyTo('summit')
+  controls.update(2)
+  expect(camera.position.y).toBeCloseTo(altitude + 1.7)
+  controls.dispose()
+})
+
+it('地形選択はタップと中央指定を同じレイで処理し、ドラッグ・ピンチ・中断を除外する', () => {
+  const hits: (Vector3 | null)[] = []
+  const { controls, canvas } = setup(plateau, { picking: () => true, onPick: (hit) => hits.push(hit) })
+  function pointer(type: string, pointerId = 1, clientX = 600) {
+    canvas.dispatchEvent(
+      Object.assign(new Event(type), { pointerId, clientX, clientY: 400, button: 0, buttons: 1 }),
+    )
+  }
+  controls.selectCenter()
+  pointer('pointerdown')
+  pointer('pointermove', 1, 602)
+  pointer('pointerup')
+  expect(hits[0]!.y).toBeCloseTo(2600, 2)
+  expect(hits[1]).toEqual(hits[0])
+  pointer('pointerdown')
+  pointer('pointermove', 1, 645)
+  pointer('pointerup')
+  pointer('pointerdown')
+  pointer('pointerdown', 2, 700)
+  pointer('pointerup', 2, 700)
+  pointer('pointerup')
+  pointer('pointerdown')
+  pointer('pointercancel')
+  pointer('pointerup')
+  expect(hits).toHaveLength(2)
+  controls.dispose()
+})
 
 it('最初の地表交差点をレイの実距離で解決する', () => {
   const origin = new Vector3(0, 3000, 0)

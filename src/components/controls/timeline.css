@@ -1,0 +1,202 @@
+.timeline { gap: 16px; flex: 1; min-width: 0; }
+@media (min-width: 841px) {
+  .mock-timeline { gap: 24px; }
+}
+.play-control {
+  background: var(--snow);
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  color: var(--night);
+}
+.time-track { height: 66px; container-type: inline-size; }
+.solar-marker {
+  position: absolute;
+  top: -1px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: var(--light);
+}
+.time-track .rail, .time-track input { position: absolute; top: 50%; transform: translateY(-50%); }
+.time-track .rail { width: 100%; height: 2px; background: #ffffff45; }
+.time-track .rail div { position: relative; height: 100%; background: var(--light); }
+.time-track .rail div::after {
+  content: '';
+  position: absolute;
+  right: -7px;
+  top: -6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--light);
+  box-shadow: 0 0 0 4px #ffdfa82e, 0 1px 3px #0a16234d;
+}
+.time-track .rail::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(90deg, #fff4 1px, transparent 1px) 0 0 / calc(100% / var(--hours, 23)) 100%;
+  border-right: 1px solid #fff4;
+}
+.time-track input {
+  appearance: none;
+  height: 22px;
+  width: calc(100% + 14px);
+  left: -7px;
+  background: none;
+  touch-action: none;
+}
+.time-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: transparent;
+}
+.time-track input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  background: transparent;
+}
+.scrub-time {
+  white-space: nowrap;
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 18px);
+  transform: translateX(-50%);
+  padding: 5px 11px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--light);
+  background: var(--night);
+  pointer-events: none;
+}
+.time-track input:is(:active, :focus-visible) + .scrub-time { display: block; }
+.mock-timeline { --hours: 24; }
+.time-ticks { height: 15px; font-size: 10px; font-weight: 500; line-height: 15px; color: var(--haze); letter-spacing: .025em; pointer-events: none; }
+.time-ticks span { position: absolute; width: 0; display: flex; justify-content: center; }
+.time-ticks span:first-child { justify-content: flex-start; }
+.time-ticks span:last-child { justify-content: flex-end; }
+@container (max-width: 250px) {
+  .time-ticks span:nth-child(even) { display: none; }
+}
+@container (max-width: 238px) {
+  .solar-marker { font-size: 10px; padding-inline: 2px; }
+}
+@container (max-width: 205px) {
+  .solar-marker span { display: none; }
+  .solar-marker { padding-inline: 10px; }
+}
+
+/* Row labels and plots use identical heights. Keep the whole plot draggable. */
+.forecast-timeline {
+  --marker: 26px;
+  --metric: 20px;
+  --chart: calc(3 * var(--metric));
+  --actions: 38px;
+  container-type: inline-size;
+}
+.time-values {
+  flex: 0 0 102px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.time-values strong {
+  display: block;
+  line-height: var(--marker);
+  font-weight: 600;
+  letter-spacing: .04em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.time-values > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--metric);
+}
+.time-values small { font-size: 10px; }
+.forecast-timeline .temperatureC { color: #ffb491; }
+.forecast-timeline .windSpeedMs { color: #94ebd4; }
+.forecast-timeline .precipitationMm { color: #91cfff; }
+.time-actions { display: flex; gap: 6px; align-items: end; height: var(--actions); }
+.time-actions .play-control { width: 34px; height: 34px; }
+.jump-control {
+  height: 34px;
+  flex: 1;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: var(--frost);
+}
+.jump-control:disabled { opacity: .45; }
+.forecast-timeline .time-track { height: calc(var(--marker) + var(--chart) + var(--actions)); }
+.forecast-timeline .solar-marker { height: var(--marker); }
+.forecast-trends {
+  position: absolute;
+  top: var(--marker);
+  width: 100%;
+  background: linear-gradient(90deg, #ffffff18 1px, transparent 1px) 0 0 / calc(100% / 23) 100%;
+}
+.forecast-trends svg {
+  height: var(--metric);
+  width: 100%;
+  overflow: visible;
+}
+.forecast-timeline .rail { top: calc(var(--marker) + var(--chart) + 10px); }
+.forecast-timeline .rail div::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  width: 1px;
+  bottom: 0;
+  height: calc(var(--chart) + 10px);
+  background: var(--light);
+}
+.forecast-timeline input[type="range"] {
+  top: var(--marker);
+  height: calc(var(--chart) + var(--actions));
+  transform: none;
+}
+@container (max-width: 325px) {
+  .time-values { flex-basis: 78px; font-size: 11px; }
+  .time-values > span { gap: 2px; }
+  .jump-control span { display: none; }
+}
+@media (max-height: 480px) {
+  .forecast-timeline { --marker: 22px; --metric: 15px; --actions: 36px; }
+}
+
+.time-jump {
+  margin: auto;
+  width: min(325px, 95vw);
+  max-height: 95dvh;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--snow);
+  background: var(--night);
+}
+.time-jump::backdrop { background: #08131e70; }
+.time-jump input {
+  display: block;
+  margin: 12px 0 8px;
+  padding: 10px;
+  width: 100%;
+  border-radius: 10px;
+  background: var(--frost);
+  font-size: 16px;
+}
+.time-jump p { font-size: 12px; color: var(--haze); margin-bottom: 18px; }
+.time-jump button { padding: 10px 18px; border-radius: 12px; }
+.time-jump button[type="submit"] { background: var(--light); color: var(--night); }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Eye, LoaderCircle, TriangleAlert } from 'lucide-react'
+import { Crosshair, Eye, LoaderCircle, TriangleAlert, X } from 'lucide-react'
 import { useSimulation } from '../stores/simulation'
 import { useForecast, usePlayback } from './clock'
 import { models } from '../stores/forecast'
@@ -10,14 +10,16 @@ import { Timeline } from './controls/Timeline'
 import { SettingsPanel } from './panels/SettingsPanel'
 import { DeveloperPanel } from './panels/DeveloperPanel'
 import { DistributionPanel } from './panels/DistributionPanel'
+import { ComparisonPanel } from './panels/ComparisonPanel'
 import './overlay.css'
 
 type Popup = 'settings' | 'weather' | 'view' | 'distribution' | null
 
 function ForecastStatus() {
   const mock = useSimulation((s) => s.mock)
+  const picking = useSimulation((s) => s.picking)
   const { field, series, model, error } = useSimulation((s) => s.forecast)
-  if (mock || field) return null
+  if (mock || picking || field) return null
   if (!series && !error)
     return (
       <div role="status" className="engine-status glass flex items-center gap-3">
@@ -63,23 +65,53 @@ function closeDebug() {
   useSimulation.setState({ debug: false, wireframe: false, visualization: 'normal' })
 }
 
+function closeComparison() {
+  useSimulation.getState().setComparing(false)
+  requestAnimationFrame(() => document.getElementById('compare-trigger')?.focus())
+}
+
+function Notice() {
+  const notice = useSimulation((s) => s.notice)
+  if (!notice) return null
+  return (
+    <div className="share-notice glass flex items-center" role="status">
+      {notice}
+      <button
+        aria-label="お知らせを閉じる"
+        type="button"
+        onClick={() => useSimulation.setState({ notice: '' })}
+      >
+        <X size={16} />
+      </button>
+    </div>
+  )
+}
+
+function stopPicking() {
+  useSimulation.setState({ picking: false, notice: '' })
+}
+
 export function Overlay() {
   const [popup, setPopup] = useState<Popup>(null)
   const [hidden, setHidden] = useState(false)
   const debug = useSimulation((s) => s.debug)
   const ready = useSimulation((s) => s.status === 'ready')
   const mock = useSimulation((s) => s.mock)
+  const comparing = useSimulation((s) => s.comparing)
+  const picking = useSimulation((s) => s.picking)
   useForecast()
   usePlayback()
 
   useEffect(() => {
-    if (!popup && !debug && !hidden) return
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
-      if (popup) {
+      if (picking) stopPicking()
+      else if (useSimulation.getState().notice) useSimulation.setState({ notice: '' })
+      else if (popup) {
         document.querySelector<HTMLButtonElement>(`[aria-controls="${popup}"]`)?.focus()
         setPopup(null)
-      } else if (debug) closeDebug()
+      } else if (comparing) closeComparison()
+      else if (debug) closeDebug()
       else setHidden(false)
     }
     function outside(event: PointerEvent) {
@@ -96,22 +128,43 @@ export function Overlay() {
       document.removeEventListener('keydown', escape)
       document.removeEventListener('pointerdown', outside)
     }
-  }, [debug, hidden, popup])
+  }, [debug, comparing, picking, popup])
 
   const settings = popup === 'settings'
   return (
-    <div className="peak-ui fixed inset-0 z-10 select-none pointer-events-none">
-      {!hidden && (
+    <div
+      className={`peak-ui fixed inset-0 z-10 select-none pointer-events-none${mock ? '' : ' forecasting'}`}
+    >
+      {!hidden && !picking && (
         <Heading
           expanded={popup === 'distribution'}
+          onCompare={() => {
+            if (debug) closeDebug()
+            setPopup(null)
+            useSimulation.getState().setComparing(!comparing)
+          }}
           onGrid={() => {
             if (debug) closeDebug()
+            if (comparing) useSimulation.getState().setComparing(false)
             setPopup(popup === 'distribution' ? null : 'distribution')
           }}
         />
       )}
       <Status />
+      <Notice />
+      {picking && (
+        <>
+          <div className="pick-instruction glass flex items-center" role="status">
+            地形をタップ、または Enter で中央を選択
+            <button type="button" onClick={stopPicking}>
+              中止
+            </button>
+          </div>
+          <Crosshair className="pick-target" size={28} aria-hidden="true" />
+        </>
+      )}
       {ready &&
+        !picking &&
         (hidden ? (
           <button
             type="button"
@@ -127,9 +180,11 @@ export function Overlay() {
               expanded={settings}
               onSettings={() => {
                 if (debug) closeDebug()
+                if (comparing) useSimulation.getState().setComparing(false)
                 setPopup(settings ? null : 'settings')
               }}
               onHide={() => {
+                if (comparing) useSimulation.getState().setComparing(false)
                 setPopup(null)
                 setHidden(true)
               }}
@@ -143,6 +198,7 @@ export function Overlay() {
               />
             </div>
             {settings && <SettingsPanel close={() => setPopup(null)} />}
+            {comparing && <ComparisonPanel close={closeComparison} />}
             {popup === 'distribution' && <DistributionPanel close={() => setPopup(null)} />}
             {debug && <DeveloperPanel close={closeDebug} />}
           </>

@@ -1,9 +1,17 @@
-import { Cloud, Grid3X3, Wind } from 'lucide-react'
+import { Cloud, Grid3X3, ChartColumn, Wind } from 'lucide-react'
 import { useSimulation } from '../stores/simulation'
 import { models, spacingKm } from '../stores/forecast'
 import { jstStamp, jstTime } from './clock'
 
-export function Heading({ expanded, onGrid }: { expanded: boolean; onGrid: () => void }) {
+interface Props {
+  expanded: boolean
+  onGrid: () => void
+  onCompare: () => void
+}
+
+export function Heading({ expanded, onGrid, onCompare }: Props) {
+  const ready = useSimulation((s) => s.status === 'ready')
+  const comparing = useSimulation((s) => s.comparing)
   const date = useSimulation((s) => s.date)
   const minutes = useSimulation((s) => s.minutes)
   const mock = useSimulation((s) => s.mock)
@@ -63,7 +71,21 @@ export function Heading({ expanded, onGrid }: { expanded: boolean; onGrid: () =>
             最寄り格子{!profile ? '欠損' : Number.isInteger(index) ? 'の予報' : 'の時刻補間'} ·{' '}
             {jstStamp(series.fetchedAt)} 取得
           </p>
-          {field && (
+        </div>
+      )}
+      {!mock && ready && (
+        <div className="forecast-actions flex items-center">
+          <button
+            type="button"
+            id="compare-trigger"
+            className="distribution-button glass flex items-center"
+            onClick={onCompare}
+            aria-controls={comparing ? 'comparison' : undefined}
+            aria-expanded={comparing}
+          >
+            <ChartColumn size={15} /> 地点・モデル比較
+          </button>
+          {field && series && (
             <button
               className="distribution-button glass flex items-center"
               type="button"
@@ -72,7 +94,7 @@ export function Heading({ expanded, onGrid }: { expanded: boolean; onGrid: () =>
               aria-controls={expanded ? 'distribution' : undefined}
             >
               <Grid3X3 size={14} />
-              予報分布 · 約{spacingKm[model]} km格子
+              予報分布<span>約{spacingKm[model]} km格子</span>
               {(field.count < cells.length || series.missing > 0) && <em>一部欠損</em>}
             </button>
           )}

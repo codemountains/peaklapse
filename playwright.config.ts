@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test'
+
+const webkit = process.env.PW_CHANNEL === 'webkit'
+
 export default defineConfig({
   testDir: 'tests/e2e',
   workers: 1,
@@ -6,8 +9,11 @@ export default defineConfig({
   expect: { timeout: 15000 },
   use: {
     baseURL: 'http://127.0.0.1:5173',
-    channel: process.env.PW_CHANNEL ?? 'chrome',
-    launchOptions: { args: ['--enable-gpu'] },
+    browserName: webkit ? 'webkit' : 'chromium',
+    channel: webkit ? undefined : (process.env.PW_CHANNEL ?? 'chrome'),
+    launchOptions: webkit
+      ? { executablePath: process.env.PW_WEBKIT_EXECUTABLE_PATH }
+      : { args: ['--enable-gpu'] },
     screenshot: 'only-on-failure',
   },
   webServer: {

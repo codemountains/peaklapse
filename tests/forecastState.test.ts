@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import msm from './fixtures/jma_msm.json'
 import gfs from './fixtures/gfs.json'
+import ifs from './fixtures/ecmwf_ifs.json'
 
 const start = Date.parse(msm.hourly.time[0] + 'Z')
 const request = vi.fn<typeof fetch>()
@@ -18,6 +19,102 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+describe('同じ地点・時刻でのモデル比較', () => {
+  const point = { name: '選択地点', x: -2560, z: 2400, elevation: 2800 }
+  const data = { jma_msm: msm, gfs_global: gfs, ecmwf_ifs025: ifs }
+  const modelOf = (input: RequestInfo | URL) =>
+    new URL(String(input)).searchParams.get('models') as keyof typeof data
+
+  async function loadWithDelayedComparisons() {
+    const pending = new Map<string, { signal: AbortSignal; finish(response: Response): void }>()
+    request
+      .mockResolvedValueOnce(Response.json(msm))
+      .mockImplementation(
+        (input, init) =>
+          new Promise<Response>((finish) =>
+            pending.set(modelOf(input), { signal: init!.signal!, finish }),
+          ),
+      )
+    await state().loadForecast('jma_msm')
+    expect(request).toHaveBeenCalledTimes(1)
+    state().setComparing(true)
+    expect(request).toHaveBeenCalledTimes(3)
+    state().selectHour(2.5)
+    state().setPoint(point)
+    return { noaa: pending.get('gfs_global')!, ecmwf: pending.get('ecmwf_ifs025')! }
+  }
+
+  it('比較を開いてから他モデルを並行取得し、失敗や遅着が表示中の3Dを変えない', async () => {
+    const { noaa, ecmwf } = await loadWithDelayedComparisons()
+    const scene = state().forecast
+    ecmwf.finish(new Response(null, { status: 503 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(state().sources.ecmwf_ifs).toEqual(expect.any(String))
+    expect(state().sources.gfs).toBeUndefined()
+    expect(state().forecast).toBe(scene)
+    noaa.finish(Response.json(gfs))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(state().sources.gfs).toMatchObject({ model: 'gfs' })
+    expect(state().forecast).toBe(scene)
+    expect(state().point).toEqual(point)
+  })
+
+  it('比較取得中のモデルを選ぶと最新の対象日時で採用し、比較を閉じると他の取得だけ中断する', async () => {
+    const { noaa, ecmwf } = await loadWithDelayedComparisons()
+    const active = state().loadForecast('gfs')
+    state().setComparing(false)
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(noaa.signal.aborted).toBe(false)
+    expect(ecmwf.signal.aborted).toBe(true)
+    expect(state().forecast.field).toBeNull()
+    ecmwf.finish(Response.json(ifs))
+    noaa.finish(Response.json(gfs))
+    await active
+    expect(state()).toMatchObject({
+      point,
+      comparing: false,
+      forecast: { model: 'gfs', index: 2.5, sample: { validAt: '2026-12-23T15:30:00.000Z' } },
+    })
+    expect(state().forecast.field).not.toBeNull()
+    expect(state().forecast.series).toBe(state().sources.gfs)
+    expect(state().sources.ecmwf_ifs).toBeUndefined()
+  })
+
+  it('再表示では取得済みの3モデルを使い、明示更新と正時の繰り上げでは全件入れ替える', async () => {
+    vi.setSystemTime(start + 58 * 60_000)
+    request.mockImplementation(async (input) => {
+      const row = structuredClone(data[modelOf(input)])
+      const hour = Math.floor(Date.now() / 3_600_000)
+      row.hourly.time = row.hourly.time.map((_, i) =>
+        new Date((hour + i) * 3_600_000).toISOString().slice(0, 16),
+      )
+      return Response.json(row)
+    })
+    await state().loadForecast('jma_msm')
+    state().selectHour(2.5)
+    state().setComparing(true)
+    await vi.advanceTimersByTimeAsync(0)
+    state().setComparing(false)
+    state().setComparing(true)
+    await state().loadForecast('gfs')
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(state().forecast.series).toBe(state().sources.gfs)
+
+    for (const force of [true, false]) {
+      vi.setSystemTime(Date.now() + 60_000)
+      const update = state().loadForecast('gfs', force)
+      expect(Object.values(state().sources).every((source) => !source)).toBe(true)
+      await update
+      await vi.advanceTimersByTimeAsync(0)
+      for (const model of ['jma_msm', 'gfs', 'ecmwf_ifs'] as const) {
+        expect(state().sources[model]).toMatchObject({ model, fetchedAt: Date.now() })
+      }
+      expect(state().forecast.sample?.validAt).toBe('2026-12-23T15:30:00.000Z')
+    }
+    expect(request).toHaveBeenCalledTimes(9)
+  })
 })
 
 describe('モデルと予報対象時刻の切り替え', () => {
