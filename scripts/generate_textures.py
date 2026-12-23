@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 from download_imagery import descendants, source_zoom
-from gsi import ASSETS, GUTTER, PHOTO, Source, parse_args, plan, write_asset, xyz
+from gsi import GUTTER, PHOTO, Source, parse_args, plan, write_asset, xyz
 
 
 def photomosaic(tile, zoom, photo):
@@ -80,7 +80,7 @@ def textures(source, args, tiles):
                 other = tile.offset(dx, dy)
                 if other != tile and other in available:
                     data[dsty, dstx] = pixels(other, size)[srcy, srcx]
-        file = ASSETS / "imagery" / f"{tile.key()}.jpg"
+        file = args.assets / "imagery" / f"{tile.key()}.jpg"
         encoded = BytesIO()
         Image.fromarray(data).save(encoded, format="JPEG", quality=94, subsampling=0)
         write_asset(file, encoded.getvalue())

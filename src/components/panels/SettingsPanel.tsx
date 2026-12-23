@@ -178,6 +178,17 @@ export function SettingsPanel({ close }: { close: () => void }) {
             </p>
           </>
         )}
+        <p>
+          山名・位置・標高は{' '}
+          <a
+            href={import.meta.env.BASE_URL + 'mountainset-jp/LICENSE.txt'}
+            target="_blank"
+            rel="noreferrer"
+          >
+            MountainSet JP・Powdercrawl
+          </a>
+          （CC BY 4.0）を加工。代表点の標高はその場所の地表の推定値です。
+        </p>
         <p>国土地理院の標高タイルと全国最新写真（シームレス）を加工して作成。</p>
         <p>
           データソースに Landsat8画像（GSI, TSIC, GEO Grid/AIST）、Landsat8画像（courtesy of the U.S.

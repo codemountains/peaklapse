@@ -21,7 +21,9 @@ PROJECT = Path(__file__).resolve().parents[1]
 ASSETS = PROJECT / "public" / "assets"
 CACHE = PROJECT / ".cache" / "gsi"
 HOST = "cyberjapandata.gsi.go.jp"
-ORIGIN = (36 + 20 / 60 + 31 / 3600, 137 + 38 / 60 + 51 / 3600)
+CATALOG = PROJECT / "src" / "utils" / "geo" / "areas.json"
+AREAS = {area["id"]: area for area in json.loads(CATALOG.read_text(encoding="utf8"))}
+DEFAULT_AREA = next(iter(AREAS))
 SEGMENTS = 128
 GUTTER = 8
 RADIUS_KM = {10: 50, 11: 42, 12: 30, 13: 15, 14: 6, 15: 3.4, 16: 0.4}
@@ -77,15 +79,17 @@ def plan(args):
     for row in range(math.floor(y - r), math.floor(y + r) + 1):
         for col in range(math.floor(x - r), math.floor(x + r) + 1):
             visit(Tile(10, col, row))
-    # Resolve each named summit inside the requested radius to the z15 mesh
+    # Resolve the featured summits inside the requested radius to the z15 mesh
     # when possible. Preserve complete sibling sets for the streaming renderer.
     if args.max_zoom >= 14:
-        peaks = PROJECT / "src" / "utils" / "geo" / "peaks.json"
+        area = AREAS[args.area]
         z = min(args.max_zoom, 15)
         cx, cy, width = xyz(args.lat, args.lon, z)
         result = set(result)
-        for _, m, s, em, es, _ in json.loads(peaks.read_text(encoding="utf8")):
-            px, py, _ = xyz(36 + m / 60 + s / 3600, 137 + em / 60 + es / 3600, z)
+        for peak in area["peaks"]:
+            if peak["id"] not in area["featured"]:
+                continue
+            px, py, _ = xyz(peak["lat"], peak["lon"], z)
             if math.hypot(px - cx, py - cy) * width > args.radius * 1000:
                 continue
             tile = Tile(z, int(px), int(py))
@@ -95,15 +99,28 @@ def plan(args):
     return sorted(result)
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="地理院タイルによる山岳景観データの準備")
-    parser.add_argument("--lat", type=float, default=ORIGIN[0])
-    parser.add_argument("--lon", type=float, default=ORIGIN[1])
-    parser.add_argument("--radius", type=float, default=50, help="描画半径 (km)")
+    parser.add_argument("--area", choices=AREAS, default=DEFAULT_AREA, help="山域ID")
+    parser.add_argument("--lat", type=float)
+    parser.add_argument("--lon", type=float)
+    parser.add_argument("--radius", type=float, help="描画半径 (km)")
     parser.add_argument("--max-zoom", type=int, choices=range(10, 17), default=16)
     parser.add_argument("--offline", action="store_true", help="キャッシュだけを使用")
     parser.add_argument("--interval", type=float, default=0.15, help="取得間隔 (秒、最小0.15)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    area = AREAS[args.area]
+    summit = area["peaks"][0]
+    args.assets = ASSETS / area["assetPath"]
+    if args.lat is None:
+        args.lat = summit["lat"]
+    if args.lon is None:
+        args.lon = summit["lon"]
+    if args.radius is None:
+        args.radius = area["radiusKm"]
+    if (args.lat, args.lon) != (summit["lat"], summit["lon"]):
+        # A custom projection must never replace a published area's tiles.
+        args.assets = ASSETS / "custom"
     if not (abs(args.lat) < 85 and abs(args.lon) < 180 and 0 < args.radius <= 200):
         parser.error("緯度 ±85° 未満、経度 ±180° 未満、半径 0km 超～200km で指定してください")
     return args

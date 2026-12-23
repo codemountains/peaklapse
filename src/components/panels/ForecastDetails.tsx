@@ -7,12 +7,15 @@ const meters = (value: number) => Math.round(value).toLocaleString('ja-JP')
 const decimal = (n: number | null) => (n === null ? '—' : n.toFixed(1))
 
 export function ForecastDetails() {
+  const summit = useSimulation((s) => s.area.peaks[0])
   const { series, index, layer, model, profile, sample, field, cells } = useSimulation((s) => s.forecast)
   const interpolated = !Number.isInteger(index)
   const end = series && Date.parse(series.hours[Math.ceil(index)].validAt)
   return (
     <div className="forecast-details">
-      <h3>{models[model]} · 槍ヶ岳の最寄り格子</h3>
+      <h3>
+        {models[model]} · {summit.name}の最寄り格子
+      </h3>
       <p>気圧面 {resolution[model]}</p>
       {sample && series && end !== null && (
         <>

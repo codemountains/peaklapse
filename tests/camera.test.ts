@@ -1,8 +1,9 @@
 import { it, expect } from 'vitest'
 import { PerspectiveCamera, Ray, Vector3 } from 'three/webgpu'
 import { CameraController } from '../src/engine/camera/CameraController'
-import { cameraPreset, summit } from '../src/engine/camera/CameraPresets'
+import { cameraPreset, cameraRadius, cameraViews, summit } from '../src/engine/camera/CameraPresets'
 import { pickTerrain } from '../src/engine/camera/TerrainCollision'
+import { areas, defaultArea } from '../src/utils/geo'
 
 const plateau = { heightAt: () => 2600 }
 
@@ -17,6 +18,78 @@ function setup(terrain = plateau, options?: ConstructorParameters<typeof CameraC
   const controls = new CameraController(camera, canvas, terrain, options)
   return { canvas, camera, controls }
 }
+
+const fuji = areas.find((area) => area.id === 'fuji')!
+const seaLevel = { heightAt: () => 0 }
+
+it('全山域の視点を域内に配置し、山域固有の視点IDと槍ヶ岳の既存URLを保つ', () => {
+  expect(cameraViews(defaultArea)).toEqual(['aerial', 'summit', 'hotaka', 'sea', 'valley'])
+  expect(cameraViews(fuji)).toContain('crater')
+  expect(cameraViews(fuji)).not.toContain('hotaka')
+  for (const area of areas) {
+    const views = cameraViews(area)
+    expect(views[3]).toBe('sea')
+    expect(new Set(views).size).toBe(views.length)
+    for (const view of views) {
+      for (const portrait of [true, false]) {
+        const { eye, distance } = cameraPreset(view, portrait, area)
+        expect(Math.hypot(eye.x, eye.z)).toBeLessThanOrEqual(cameraRadius(area) + 1e-6)
+        expect(distance).toBeGreaterThan(0)
+      }
+    }
+  }
+})
+
+it('山域ごとのカメラ上限を復元時にも適用する', () => {
+  const pose = cameraPreset('sea', false)
+  pose.eye.set(24000, 3100, 0)
+  for (const area of [fuji, defaultArea]) {
+    const { camera, controls } = setup(plateau, { area, pose })
+    expect(camera.position.x).toBe(Math.min(24000, cameraRadius(area)))
+    controls.dispose()
+  }
+})
+
+it('専用の視点が未登録の山域でも、主峰の標高と範囲に合わせて5視点を用意する', () => {
+  const peak = { ...fuji.peaks[0], name: '仮の山', elevation: 420 }
+  const area = { ...fuji, id: 'other', radiusKm: 1, peaks: [peak] }
+  const views = cameraViews(area)
+  expect(views).toHaveLength(5)
+  expect(views[3]).toBe('sea')
+  expect(cameraPreset('summit', false, area).eye).toEqual(new Vector3(0, peak.elevation, 0))
+  for (const id of views) {
+    const { eye } = cameraPreset(id, false, area)
+    expect(Math.hypot(eye.x, eye.z)).toBeLessThanOrEqual(cameraRadius(area))
+  }
+})
+
+it('山頂の選択で初回表示と移動先を一致させ、主峰に戻ると山域の初期視点になる', () => {
+  for (const area of areas) {
+    const { camera, controls } = setup(seaLevel, { area, view: 'summit' })
+    for (const peak of area.peaks.slice(1)) {
+      controls.flyToPeak(peak)
+      controls.update(2)
+      const restored = setup(seaLevel, { area, peak })
+      expect(camera.position.distanceTo(restored.camera.position)).toBeLessThan(1e-6)
+      const point = new Vector3(peak.x, peak.elevation, peak.z).project(camera)
+      expect(point.x).toBeCloseTo(0)
+      expect(point.y).toBeCloseTo(0)
+      expect(Math.abs(point.z)).toBeLessThan(1)
+      restored.controls.dispose()
+    }
+    controls.flyToPeak(area.peaks[0])
+    controls.update(2)
+    expect(camera.position.distanceTo(cameraPreset('sea', false, area).eye)).toBeLessThan(1e-6)
+    controls.dispose()
+  }
+})
+
+it('共有カメラの座標を選択した山頂の俯瞰より優先する', () => {
+  const pose = cameraPreset('crater', false, fuji)
+  const { camera, controls } = setup(seaLevel, { area: fuji, peak: fuji.peaks[1], pose })
+  expect(camera.position).toEqual(pose.eye)
+  controls.dispose()
+})
 
 it('飛行中の視点を復元しても、カメラの位置と向きが変わらない', () => {
   const original = setup()

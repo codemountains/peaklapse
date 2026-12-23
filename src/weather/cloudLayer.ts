@@ -1,9 +1,6 @@
 import type { CloudSettings, PressureLevel } from './index'
 import { modelPressureLevels, type ForecastModel } from './openMeteo'
 import { windVector } from './interpolate'
-import { peaks } from '../utils/geo'
-
-const summitM = peaks.find((peak) => peak.name === '槍ヶ岳')!.elevation
 
 export interface ForecastLayer extends CloudSettings {
   pressureHPa: number
@@ -35,6 +32,7 @@ export interface CloudProfile {
 export function estimateProfile(
   levels: readonly PressureLevel[],
   model: ForecastModel,
+  summitM: number,
   offsets?: readonly { x: number; z: number }[],
 ): CloudProfile | null {
   const bands: Band[] = []

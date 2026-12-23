@@ -1,22 +1,25 @@
 import { Vector3, type PerspectiveCamera } from 'three/webgpu'
 import type { SelectedPoint } from '../stores/share'
-import { peaks } from '../utils/geo'
+import type { MountainArea } from '../utils/geo'
 import type { TerrainManager } from './terrain/TerrainManager'
 
 export class PeakLabels {
   private readonly group = document.createElement('div')
   private readonly marker = document.createElement('span')
   private readonly selected = new Vector3()
-  private readonly points = peaks.map((p) => {
-    const element = document.createElement('span')
-    element.textContent = p.name + ' ' + p.elevation.toLocaleString('ja-JP') + ' m'
-    this.group.append(element)
-    return { target: new Vector3(p.x, p.elevation + 8, p.z), element }
-  })
+  private readonly points: { target: Vector3; element: HTMLSpanElement }[]
   private readonly temp = new Vector3()
   private last = 0
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, area: MountainArea) {
+    this.points = area.peaks
+      .filter((p) => area.featured.includes(p.id))
+      .map((p) => {
+        const element = document.createElement('span')
+        element.textContent = p.name + ' ' + p.elevation.toLocaleString('ja-JP') + ' m'
+        this.group.append(element)
+        return { target: new Vector3(p.x, p.elevation + 8, p.z), element }
+      })
     this.group.className = 'summits'
     this.marker.className = 'selected-point'
     this.marker.setAttribute('aria-hidden', 'true')

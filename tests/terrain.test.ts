@@ -1,11 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Mesh, MeshStandardNodeMaterial, PerspectiveCamera, Scene, Vector3 } from 'three/webgpu'
-import { geoToWorld, peaks, tileBounds, worldToGeo, yari } from '../src/utils/geo'
+import { areas, defaultArea, geoToWorld, tileBounds, worldToGeo, yari } from '../src/utils/geo'
 import { createTree, TerrainLOD, type Manifest, TileNode } from '../src/engine/terrain/TerrainLOD'
 import { buildGeometry, sampleSurface } from '../src/engine/terrain/TerrainTile'
 import { TerrainManager } from '../src/engine/terrain/TerrainManager'
-import { cameraPreset, summit } from '../src/engine/camera/CameraPresets'
+import { cameraPreset } from '../src/engine/camera/CameraPresets'
 
 const root = { x: 14456, y: 6414, z: 14, min: 2000, max: 3200, res: 256 }
 const manifest: Manifest = {
@@ -25,9 +25,9 @@ const manifest: Manifest = {
   ],
 }
 
-function panorama() {
+function panorama(area = defaultArea) {
   const camera = new PerspectiveCamera(46, 1.5, 0.7, 90000)
-  const pose = cameraPreset('sea', false)
+  const pose = cameraPreset('sea', false, area)
   camera.position.copy(pose.eye)
   camera.rotation.set(pose.pitch, -pose.yaw, 0, 'YXZ')
   camera.updateMatrixWorld()
@@ -40,9 +40,14 @@ describe('山岳座標', () => {
     const northeast = geoToWorld(yari.lat + 0.01, yari.lon + 0.01)
     expect(northeast.x).toBeCloseTo(897, -1)
     expect(northeast.z).toBeCloseTo(-1113, -1)
-    expect(peaks).toHaveLength(12)
-    for (const p of peaks) {
-      const geo = worldToGeo(p.x, p.elevation, p.z)
+  })
+
+  it.each(areas)('$name の主峰を原点として全地点を地理座標に戻せる', (area) => {
+    const origin = area.peaks[0]
+    expect([origin.x, origin.z]).toEqual([0, 0])
+    for (const p of area.peaks) {
+      expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(area.radiusKm * 1000)
+      const geo = worldToGeo(p.x, p.elevation, p.z, origin)
       expect(geo.lat).toBeCloseTo(p.lat, 10)
       expect(geo.lon).toBeCloseTo(p.lon, 10)
       expect(geo.elevation).toBe(p.elevation)
@@ -110,6 +115,35 @@ describe('読込と破棄', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
+  it.each(['lat', 'lon'] as const)(
+    '山域の原点と %s が違う地形はタイル取得前に拒否する',
+    async (axis) => {
+      const area = areas.find((item) => item.id === 'fuji')!
+      const { lat, lon } = area.peaks[0]
+      const wrong = { ...manifest, lat, lon, [axis]: yari[axis] }
+      const request = vi.fn(async () => Response.json(wrong))
+      vi.stubGlobal('fetch', request)
+      const terrain = new TerrainManager(new Scene(), undefined, 4, undefined, area)
+      await expect(terrain.init()).rejects.toThrow('原点が一致しません')
+      expect(request).toHaveBeenCalledWith(
+        expect.stringContaining(area.assetPath + 'terrain/manifest.json'),
+        expect.anything(),
+      )
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(terrain.stats.tiles).toBe(0)
+      terrain.dispose()
+    },
+  )
+
+  it('原点が正しくても、その周囲を含まないタイルは拒否する', async () => {
+    const wrong = { ...manifest, tiles: [{ ...root, x: root.x + 1 }] }
+    vi.stubGlobal('fetch', async () => Response.json(wrong))
+    const terrain = new TerrainManager(new Scene())
+    await expect(terrain.init()).rejects.toThrow('中心の地形データがありません')
+    expect(terrain.stats.tiles).toBe(0)
+    terrain.dispose()
+  })
+
   it('親の読込中に破棄された場合はデコードし終えた画像も解放する', async () => {
     const close = vi.fn()
     const scene = new Scene()
@@ -202,20 +236,16 @@ describe('読込と破棄', () => {
   })
 })
 
-const path = 'public/assets/terrain'
-const data = existsSync(path + '/manifest.json')
-  ? (JSON.parse(readFileSync(path + '/manifest.json', 'utf8')) as Manifest)
-  : undefined
-
-it.skipIf(
-  !data ||
-    Math.abs(data.lat - yari.lat) > 1e-8 ||
-    Math.abs(data.lon - yari.lon) > 1e-8 ||
-    !data.tiles.some((tile) => tile.z === 15),
-)('生成済み地形の山頂標高と広域視点の最大LODを検証する', () => {
-  const lod = new TerrainLOD(createTree(data!))
-  lod.select(panorama(), 800, 'high')
-  const highest = Math.max(...data!.tiles.map((t) => t.z))
+it.each(areas)('$name の生成済み地形の山頂標高と広域視点の最大LODを検証する', (area) => {
+  const path = 'public/assets/' + area.assetPath + 'terrain'
+  const data = JSON.parse(readFileSync(path + '/manifest.json', 'utf8')) as Manifest
+  const { lat, lon, elevation } = area.peaks[0]
+  expect(data).toMatchObject({ lat, lon, radiusKm: area.radiusKm })
+  const lod = new TerrainLOD(createTree(data))
+  lod.select(panorama(area), 800, 'high')
+  const highest = Math.max(...data.tiles.map((t) => t.z))
+  expect(highest).toBeGreaterThanOrEqual(15)
+  const summit = cameraPreset('summit', false, area).eye
   const tile = Array.from(lod.required).find(
     (n) => n.meta.z === highest && n.contains(summit.x, summit.z),
   )!
@@ -228,8 +258,7 @@ it.skipIf(
     (summit.x - tile.box.min.x) / tile.step,
     (summit.z - tile.box.min.z) / tile.step,
   )
-  expect(height).toBeGreaterThan(3160)
-  expect(height).toBeLessThanOrEqual(3181)
+  expect(Math.abs(height - elevation)).toBeLessThanOrEqual(6)
   expect(lod.required.size).toBeLessThanOrEqual(192)
   expect(Array.from(lod.required).reduce((total, item) => total + item.bytes, 0)).toBeLessThanOrEqual(
     lod.limit,

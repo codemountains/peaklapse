@@ -1,15 +1,17 @@
-import { yari } from '../utils/geo'
+import { defaultArea, type Origin, type Peak } from '../utils/geo'
 import type { ForecastData } from './index'
 
 export type ForecastModel = 'jma_msm' | 'gfs' | 'ecmwf_ifs'
 export interface ForecastSeries {
+  /** Projection centre and reference elevation, distinct from the provider's grid point. */
+  readonly origin: Peak
   readonly model: ForecastModel
   readonly fetchedAt: number
   readonly hours: readonly ForecastData<ForecastModel>[]
   readonly raw: unknown
 }
 
-// The series for the Yari request is also cells[0]. Cells share one model,
+// The series for the summit request is also cells[0]. Cells share one model,
 // forecast window and retrieval time, but use their own provider coordinates.
 export interface ForecastRegion extends ForecastSeries {
   readonly cells: readonly ForecastSeries[]
@@ -24,15 +26,15 @@ const grids = {
   ecmwf_ifs: { radius: 1, latStep: 0.25, lonStep: 0.25 },
 }
 
-function forecastPoints(model: ForecastModel) {
+function forecastPoints(model: ForecastModel, origin: Origin) {
   const { radius, latStep, lonStep } = grids[model]
-  const points = [yari]
+  const points = [origin]
   for (let row = radius; row >= -radius; row--) {
     for (let column = -radius; column <= radius; column++) {
       if (row === 0 && column === 0) continue
       points.push({
-        lat: Number((yari.lat + row * latStep).toFixed(6)),
-        lon: Number((yari.lon + column * lonStep).toFixed(6)),
+        lat: Number((origin.lat + row * latStep).toFixed(6)),
+        lon: Number((origin.lon + column * lonStep).toFixed(6)),
       })
     }
   }
@@ -130,6 +132,7 @@ function parseRegion(
   startMs: number,
   model: ForecastModel,
   requested: number,
+  origin: Peak,
 ): ForecastRegion {
   // A saved, single-location response still represents exactly one cell.
   const rows: unknown[] = Array.isArray(raw) ? raw : [raw]
@@ -151,16 +154,16 @@ function parseRegion(
       !Number.isFinite(lat) ||
       typeof lon !== 'number' ||
       !Number.isFinite(lon) ||
-      Math.abs(lat - yari.lat) > limit * latStep ||
-      Math.abs(lon - yari.lon) > limit * lonStep ||
+      Math.abs(lat - origin.lat) > limit * latStep ||
+      Math.abs(lon - origin.lon) > limit * lonStep ||
       (index === 0 && row.location_id !== undefined && row.location_id !== 0)
     ) {
-      throw new Error('槍ヶ岳周辺の予報格子を確認できません')
+      throw new Error(origin.name + '周辺の予報格子を確認できません')
     }
     const key = `${lat},${lon}`
     if (byPosition.has(key)) continue
     const hours = parseHours(row, startMs, model, lat, lon)
-    byPosition.set(key, { model, fetchedAt, hours, raw: row })
+    byPosition.set(key, { origin, model, fetchedAt, hours, raw: row })
   }
   const cells = Array.from(byPosition.values())
   const missing = requested - rows.filter((row) => row !== null).length
@@ -168,7 +171,12 @@ function parseRegion(
 }
 
 export class OpenMeteoWeatherProvider {
-  async load(model: ForecastModel, startMs: number, signal: AbortSignal): Promise<ForecastRegion> {
+  async load(
+    model: ForecastModel,
+    startMs: number,
+    signal: AbortSignal,
+    origin = defaultArea.peaks[0],
+  ): Promise<ForecastRegion> {
     if (startMs % HOUR !== 0) throw new Error('予報の開始時刻は正時を指定してください')
     const variables = [
       ...modelPressureLevels(model).flatMap((p) =>
@@ -177,7 +185,7 @@ export class OpenMeteoWeatherProvider {
       ...Object.keys(surfaceUnits),
     ]
     // Explicit UTC boundaries keep the same 24 valid times across a model switch at the hour.
-    const points = forecastPoints(model)
+    const points = forecastPoints(model, origin)
     const params = new URLSearchParams({
       latitude: points.map((p) => p.lat).join(','),
       longitude: points.map((p) => p.lon).join(','),
@@ -198,6 +206,6 @@ export class OpenMeteoWeatherProvider {
     if (!response.ok) throw new Error(`Open-Meteo から予報を取得できません（HTTP ${response.status}）`)
     const raw: unknown = await response.json()
     signal.throwIfAborted()
-    return parseRegion(raw, startMs, model, points.length)
+    return parseRegion(raw, startMs, model, points.length, origin)
   }
 }

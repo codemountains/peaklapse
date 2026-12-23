@@ -168,9 +168,10 @@ function SolarMarker({ at, dawn, start }: { at: number | null; dawn?: boolean; s
 }
 
 const SolarEvents = memo(function SolarEvents({ startMs }: { startMs: number }) {
+  const origin = useSimulation((s) => s.area.peaks[0])
   const { date, minutes } = japanTime(startMs)
-  const today = daylightHours(date)
-  const next = daylightHours(japanTime(startMs + 24 * HOUR).date)
+  const today = daylightHours(date, origin)
+  const next = daylightHours(japanTime(startMs + 24 * HOUR).date, origin)
   return (
     <>
       <SolarMarker dawn at={today.sunrise} start={minutes} />

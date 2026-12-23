@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { forecastFrame } from '../src/stores/forecast'
-import { peaks } from '../src/utils/geo'
+import { areas, peaks } from '../src/utils/geo'
 import { estimateProfile } from '../src/weather/cloudLayer'
 import { OpenMeteoWeatherProvider, pressureLevels } from '../src/weather/openMeteo'
 import { hourlyWeather, pointWeather } from '../src/weather/point'
@@ -20,7 +20,7 @@ function column(x: number, from: number, temperatureC: number | null, height = 3
   return {
     x,
     z: 0,
-    profile: estimateProfile(levels, 'jma_msm'),
+    profile: estimateProfile(levels, 'jma_msm', peaks[0].elevation),
     sample: {
       ...peaks[0],
       model: 'jma_msm',
@@ -90,6 +90,35 @@ it('各正時でタイムラインと3Dの山頂値が一致し、欠損と快�
     expect(at(12.5)).toMatchObject({ precipitationMm: 4, snowfallCm: 2.8, cloudCoverPct: 25 })
     expect(Object.values(hourly[14]).every((value) => value === null)).toBe(true)
     expect(hourly[15].cloudCoverPct).toBe(0)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('富士山を原点に左右の格子を補間し、代表雲層には富士山頂に近い気圧面を使う', async () => {
+  const summit = areas.find((area) => area.id === 'fuji')!.peaks[0]
+  const start = Date.parse(fixture.hourly.time[0] + 'Z')
+  const rows = [-1, 1].map((side) => ({
+    ...fixture,
+    latitude: summit.lat,
+    longitude: summit.lon + side * 0.05,
+    hourly: { ...fixture.hourly, precipitation: Array(24).fill(2 + side) },
+  }))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(rows)))
+  try {
+    const series = await new OpenMeteoWeatherProvider().load(
+      'jma_msm',
+      start,
+      new AbortController().signal,
+      summit,
+    )
+    const { forecast } = forecastFrame('jma_msm', start, 0, series)
+    expect(forecast.cells[0].x).toBeLessThan(0)
+    expect(forecast.cells[1].x).toBeCloseTo(-forecast.cells[0].x)
+    expect(forecast.layer?.pressureHPa).toBe(600)
+    const atSummit = pointWeather(forecast.field, summit)
+    expect(atSummit.precipitationMm).toBeCloseTo(2)
+    expect(hourlyWeather(series, summit)[0]).toEqual(atSummit)
   } finally {
     vi.unstubAllGlobals()
   }

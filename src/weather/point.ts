@@ -47,7 +47,7 @@ export function pointWeather(field: WeatherField | null, point: ForecastPoint): 
 export function hourlyWeather(series: ForecastRegion, point: ForecastPoint): PointWeather[] {
   // The graph needs the hourly profiles, without integrating cloud drift on every tick.
   return series.hours.map((_, index) => {
-    const field = weatherField(series.cells.map((cell) => forecastCell(cell.hours[index])))
+    const field = weatherField(series.cells.map((cell) => forecastCell(cell.hours[index], cell.origin)))
     return pointWeather(field, point)
   })
 }

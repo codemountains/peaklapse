@@ -5,7 +5,7 @@ import { estimateProfile } from '../src/weather/cloudLayer'
 import { weatherField } from '../src/weather/spatial'
 
 function estimateClouds(levels: PressureLevel[]) {
-  return estimateProfile(levels, 'jma_msm')?.representative ?? null
+  return estimateProfile(levels, 'jma_msm', 3180)?.representative ?? null
 }
 
 function profile(cover: number[]): PressureLevel[] {
@@ -89,6 +89,7 @@ it('同じ高度別の風と時刻で同じGPU入力を再現し、モックに�
   const layers = estimateProfile(
     profile([90, 80, 0, 65, 70]),
     'jma_msm',
+    3180,
     [0, 1, 2, 3, 4].map((i) => ({ x: i * 100, z: -50 * i })),
   )!
   const field = weatherField([

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { areas } from '../src/utils/geo'
 import msm from './fixtures/jma_msm.json'
 import gfs from './fixtures/gfs.json'
 import ifs from './fixtures/ecmwf_ifs.json'
 
 const start = Date.parse(msm.hourly.time[0] + 'Z')
+const fuji = areas.find((area) => area.id === 'fuji')!
 const request = vi.fn<typeof fetch>()
 let state: typeof import('../src/stores/simulation').useSimulation.getState
 
@@ -19,6 +21,24 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+it('周辺の山の URL で起動すると山を映すコマンドと山域に合った予報を使う', async () => {
+  const point = fuji.peaks[1]
+  vi.stubGlobal('window', {
+    location: { href: 'https://example.org/?area=fuji&point=' + point.id + '&model=gfs' },
+    matchMedia: () => ({ matches: false }),
+  })
+  vi.resetModules()
+  const initial = (await import('../src/stores/simulation')).useSimulation.getState()
+  expect(initial).toMatchObject({ area: { id: fuji.id }, point, cameraCommand: { action: 'peak' } })
+  const summit = fuji.peaks[0]
+  request.mockResolvedValueOnce(Response.json({ ...gfs, latitude: summit.lat, longitude: summit.lon }))
+  await initial.loadForecast(initial.forecast.model)
+  const params = new URL(String(request.mock.calls[0][0])).searchParams
+  expect(params.get('models')).toBe('gfs_global')
+  expect(Number(params.get('latitude')!.split(',')[0])).toBe(summit.lat)
+  expect(Number(params.get('longitude')!.split(',')[0])).toBe(summit.lon)
 })
 
 describe('同じ地点・時刻でのモデル比較', () => {
@@ -45,6 +65,90 @@ describe('同じ地点・時刻でのモデル比較', () => {
     state().setPoint(point)
     return { noaa: pending.get('gfs_global')!, ecmwf: pending.get('ecmwf_ifs025')! }
   }
+
+  it('山域切替で全モデルの旧リクエストを破棄し、遅れて届く同モデルの応答も採用しない', async () => {
+    const { noaa, ecmwf } = await loadWithDelayedComparisons()
+    const previous = state().loadForecast('gfs')
+    state().setView(2)
+    const summit = fuji.peaks[0]
+    request.mockResolvedValueOnce(Response.json({ ...gfs, latitude: summit.lat, longitude: summit.lon }))
+    state().selectMountain(fuji, summit)
+    expect(noaa.signal.aborted && ecmwf.signal.aborted).toBe(true)
+    expect(state()).toMatchObject({
+      area: fuji,
+      point: summit,
+      status: 'loading',
+      comparing: false,
+      cameraCommand: { id: 2, action: 'peak' },
+      forecast: { model: 'gfs', index: 2.5, field: null, series: null, error: null },
+    })
+    expect(Object.values(state().sources).every((source) => !source)).toBe(true)
+    expect(state().getCameraPose()).toBeNull()
+    await vi.advanceTimersByTimeAsync(0)
+    const latest = state().forecast
+    expect(latest.sample).toMatchObject({
+      lat: summit.lat,
+      lon: summit.lon,
+      validAt: '2026-12-23T15:30:00.000Z',
+    })
+    noaa.finish(Response.json(gfs))
+    ecmwf.finish(new Response(null, { status: 503 }))
+    await previous
+    await vi.advanceTimersByTimeAsync(0)
+    expect(state().forecast).toBe(latest)
+    expect(state().sources).toEqual({ gfs: latest.series })
+    expect(request).toHaveBeenCalledTimes(4)
+  })
+
+  it('周辺の山を選ぶと新山域で比較を開き、同一山域内の選び直しは予報を再利用する', async () => {
+    const summit = fuji.peaks[0]
+    request.mockResolvedValueOnce(Response.json(msm)).mockImplementation(async (input) => {
+      const row = data[modelOf(input)]
+      return Response.json({ ...row, latitude: summit.lat, longitude: summit.lon })
+    })
+    await state().loadForecast('jma_msm')
+    state().selectHour(1, true)
+    state().startMock()
+    state().selectMountain(fuji, fuji.peaks[1])
+    expect(state()).toMatchObject({
+      mock: false,
+      playing: false,
+      comparing: true,
+      point: fuji.peaks[1],
+      forecast: { index: 1, field: null },
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    for (const [input] of request.mock.calls.slice(1)) {
+      const query = new URL(String(input)).searchParams
+      expect(Number(query.get('latitude')!.split(',')[0])).toBe(summit.lat)
+      expect(Number(query.get('longitude')!.split(',')[0])).toBe(summit.lon)
+    }
+    const previous = state().forecast
+    for (const model of ['jma_msm', 'gfs', 'ecmwf_ifs'] as const) {
+      expect(state().sources[model]).toMatchObject({ model, origin: summit })
+    }
+    state().selectMountain(fuji, summit)
+    expect(state()).toMatchObject({
+      comparing: false,
+      point: summit,
+      cameraCommand: { id: 2, action: 'peak' },
+    })
+    state().selectMountain(fuji, fuji.peaks[1])
+    expect(state().forecast).toBe(previous)
+    expect(request).toHaveBeenCalledTimes(4)
+  })
+
+  it('新山域に旧山域の格子が返った場合は予報を止め、再取得で復旧する', async () => {
+    const summit = fuji.peaks[0]
+    request
+      .mockResolvedValueOnce(Response.json(msm))
+      .mockResolvedValueOnce(Response.json({ ...msm, latitude: summit.lat, longitude: summit.lon }))
+    state().selectMountain(fuji, summit)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(state().forecast).toMatchObject({ error: expect.any(String), series: null, field: null })
+    await state().loadForecast('jma_msm', true)
+    expect(state().forecast).toMatchObject({ error: null, cells: [{ x: 0, z: 0 }] })
+  })
 
   it('比較を開いてから他モデルを並行取得し、失敗や遅着が表示中の3Dを変えない', async () => {
     const { noaa, ecmwf } = await loadWithDelayedComparisons()

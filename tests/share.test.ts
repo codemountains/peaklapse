@@ -1,16 +1,40 @@
 import { expect, it } from 'vitest'
-import { cameraPreset } from '../src/engine/camera/CameraPresets'
+import { cameraPreset, cameraRadius } from '../src/engine/camera/CameraPresets'
 import { HOUR, LAST_HOUR } from '../src/stores/forecast'
-import { createShareUrl, restoreFromUrl, terrainPoint } from '../src/stores/share'
-import { peaks } from '../src/utils/geo'
+import { createShareUrl, pointParameter, restoreFromUrl, terrainPoint } from '../src/stores/share'
+import { areas, defaultArea } from '../src/utils/geo'
 
 const base = 'https://example.org/peaklapse/?backend=webgl2'
 const startMs = Date.parse('2026-12-23T13:00:00Z')
 const forecast = { startMs, model: 'ecmwf_ifs', index: 182 / 60 } as const
+const fuji = areas.find((area) => area.id === 'fuji')!
+
+it('v0.5の槍ヶ岳で共有した山頂視点と地形地点を新しい原点で復元する', () => {
+  const previous =
+    base +
+    '&area=yari&time=2026-12-23T16:02Z&model=gfs&view=summit&point=15,-5,3177&camera=14.541,3179,-4.978,0,0,1500'
+  const restored = restoreFromUrl(previous, startMs)
+  const summit = cameraPreset('summit', false).eye
+  expect(restored.pose!.eye.x).toBeCloseTo(summit.x, 2)
+  expect(restored.pose!.eye.z).toBeCloseTo(summit.z, 2)
+  expect(restored.point).toEqual(terrainPoint(2, 4, 3177))
+  expect(restored.notice).toBe('')
+  const wrong = restoreFromUrl(previous + '&origin=' + fuji.peaks[0].id, startMs)
+  expect(wrong.pose).toBeNull()
+  expect(wrong.point).toBe(defaultArea.peaks[0])
+  expect(wrong.notice).toContain('原点')
+})
 
 it('共有時の日時・モデル・山頂・カメラを、1時間後に開いても復元する', () => {
   const pose = cameraPreset('hotaka', false)
-  const url = createShareUrl(base, { forecast, point: peaks[6], view: 2, getCameraPose: () => pose })
+  const point = defaultArea.peaks.find((peak) => peak.name === '奥穂高岳')!
+  const url = createShareUrl(base, {
+    area: defaultArea,
+    forecast,
+    point,
+    view: 2,
+    getCameraPose: () => pose,
+  })
   const params = new URL(url).searchParams
   expect(params.get('backend')).toBe('webgl2')
   expect(params.get('area')).toBe('yari')
@@ -20,7 +44,7 @@ it('共有時の日時・モデル・山頂・カメラを、1時間後に開い
   expect(restored).toMatchObject({
     index: 122 / 60,
     model: forecast.model,
-    point: peaks[6],
+    point,
     view: 2,
     notice: '',
   })
@@ -32,7 +56,13 @@ it('共有時の日時・モデル・山頂・カメラを、1時間後に開い
 
 it('指定地点とほぼ真北の向きを保持し、カメラ未準備時は以前のURLの座標を残さない', () => {
   const pose = { ...cameraPreset('summit', true), yaw: 1e-7 }
-  const state = { forecast, view: 1, point: terrainPoint(-542, 836, 2531)!, getCameraPose: () => pose }
+  const state = {
+    area: defaultArea,
+    forecast,
+    view: 1,
+    point: terrainPoint(-542, 836, 2531)!,
+    getCameraPose: () => pose,
+  }
   const url = createShareUrl(base, state)
   expect(restoreFromUrl(url, startMs)).toMatchObject({
     point: state.point,
@@ -41,6 +71,60 @@ it('指定地点とほぼ真北の向きを保持し、カメラ未準備時は�
   })
   const next = createShareUrl(url, { ...state, getCameraPose: () => null })
   expect(restoreFromUrl(next, startMs)).toMatchObject({ view: 1, pose: null, notice: '' })
+})
+
+it('山域別の山頂・カメラ・視点で共有し、以前の山域のパラメーターを上書きする', () => {
+  const pose = cameraPreset('crater', false, fuji)
+  const point = fuji.peaks[1]
+  const url = createShareUrl(base + '&area=yari&point=槍ヶ岳&view=hotaka', {
+    area: fuji,
+    forecast,
+    point,
+    view: 2,
+    getCameraPose: () => pose,
+  })
+  const params = new URL(url).searchParams
+  expect(params.get('area')).toBe('fuji')
+  expect(params.get('view')).toBe('crater')
+  const state = restoreFromUrl(url, startMs)
+  expect(state.area).toBe(fuji)
+  expect(state).toMatchObject({ point, view: 2, focusPeak: false, notice: '' })
+  expect(state.pose!.eye.distanceTo(pose.eye)).toBeLessThan(0.001)
+})
+
+it('同名の山は ID で区別し、別山域の ID は適用しない', () => {
+  const matches = fuji.peaks.filter((peak) => peak.name === '毛無山')
+  expect(matches.length).toBeGreaterThan(1)
+  for (const peak of matches) {
+    expect(pointParameter(fuji, peak)).toBe(peak.id)
+    expect(restoreFromUrl(base + '&area=fuji&point=' + peak.id, startMs).point).toBe(peak)
+  }
+  const ambiguous = restoreFromUrl(base + '&area=fuji&point=毛無山', startMs)
+  expect(ambiguous.point).toBe(fuji.peaks[0])
+  expect(ambiguous.notice).toContain('地点')
+  const wrong = restoreFromUrl(base + '&area=yari&point=' + matches[0].id, startMs)
+  expect(wrong.point).toBe(defaultArea.peaks[0])
+  expect(wrong.notice).toContain('地点')
+})
+
+it('周辺の山を指定し視点もカメラもない URL だけ山を中心に映す', () => {
+  const link = base + '&area=fuji&point='
+  const other = link + fuji.peaks[1].id
+  expect(restoreFromUrl(other, startMs).focusPeak).toBe(true)
+  expect(restoreFromUrl(other + '&view=sea', startMs).focusPeak).toBe(false)
+  expect(restoreFromUrl(other + '&camera=1,1000,0,0,0,500', startMs).focusPeak).toBe(false)
+  expect(restoreFromUrl(link + fuji.peaks[0].id, startMs).focusPeak).toBe(false)
+  expect(restoreFromUrl(link + '0,0,3000', startMs).focusPeak).toBe(false)
+})
+
+it('別山域の視点や、選択した山域の半径外の地点・カメラを復元しない', () => {
+  const edge = fuji.radiusKm * 1000
+  expect(terrainPoint(edge, 0, 100, fuji)).not.toBeNull()
+  const point = `&point=${edge + 1},0,100`
+  const camera = `&camera=${cameraRadius(fuji) + 1},3000,0,0,0,100`
+  const state = restoreFromUrl(base + '&area=fuji&view=hotaka' + point + camera, startMs)
+  expect(state).toMatchObject({ view: 3, point: fuji.peaks[0], pose: null })
+  expect(state.notice).toContain('視点・カメラ・地点')
 })
 
 it.each([
@@ -57,7 +141,7 @@ it.each([
 
 it('未対応の山域の座標やカメラは槍ヶ岳に流用しない', () => {
   const initial = restoreFromUrl(base, startMs)
-  expect(initial).toMatchObject({ point: peaks[0], notice: '' })
+  expect(initial).toMatchObject({ point: defaultArea.peaks[0], notice: '' })
   const state = restoreFromUrl(base + '&area=other&point=10,20,30&camera=0,0,0,0,0,100', startMs)
   expect(state).toEqual({ ...initial, notice: expect.stringContaining('未対応') })
 })

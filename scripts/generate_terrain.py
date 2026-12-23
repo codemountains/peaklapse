@@ -8,7 +8,14 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from download_dem import elevation
-from gsi import ASSETS, Source, Tile, parse_args, plan, write_asset
+from gsi import Source, Tile, parse_args, plan, write_asset, xyz
+
+# Only verified coastline masks on outer tiles. The seed is a pixel in open
+# water, and the tolerance accounts for piers on Toyama Bay's shoreline.
+SEA = {
+    Tile(10, 902, 399): ("toyamaBayPixels", (0, 0), 7),
+    Tile(10, 907, 404): ("sagamiBayPixels", (255, 255), 1),
+}
 
 
 def heights(tile, field, fine=False):
@@ -36,7 +43,7 @@ def heights(tile, field, fine=False):
     return grid.astype("<f4")
 
 
-def terrain(source, tiles):
+def terrain(source, args, tiles):
     fallback = Counter()
 
     @lru_cache(maxsize=100)
@@ -52,16 +59,19 @@ def terrain(source, tiles):
                 proxy = parent.resize((256, 256), Image.Resampling.BILINEAR, (x, y, x + 128, y + 128))
                 data[holes] = np.asarray(proxy)[holes]
                 fallback["parentPixels"] += int(holes.sum())
-            elif tile == Tile(10, 902, 399):
-                # Toyama Bay, northwest of the 50 km circle. Water extends to
-                # the harbour, including isolated cells next to the breakwater.
+            elif tile in SEA:
+                key, seed, size = SEA[tile]
                 mask = Image.fromarray(holes.astype("uint8")).copy()
-                ImageDraw.floodfill(mask, (0, 0), 2)
-                sea = np.asarray(mask.filter(ImageFilter.MaxFilter(7))) == 2
-                if not holes[0, 0] or (holes & ~sea).any():
+                ImageDraw.floodfill(mask, seed, 2)
+                sea = np.asarray(mask.filter(ImageFilter.MaxFilter(size))) == 2
+                cx, cy, width = xyz(args.lat, args.lon, tile.z)
+                row, col = np.where(holes)
+                dist = np.hypot(tile.x + (col + .5) / 256 - cx, tile.y + (row + .5) / 256 - cy)
+                if (not holes[seed[1], seed[0]] or (holes & ~sea).any()
+                        or dist.min() * width <= args.radius * 1000):
                     raise ValueError(f"{tile.key()} に海域以外の欠損があります")
                 data[holes] = 0
-                fallback["toyamaBayPixels"] += int(holes.sum())
+                fallback[key] += int(holes.sum())
             else:
                 raise ValueError(f"{tile.key()} の最低 LOD に NoData が残ります。範囲を調整してください")
         return data
@@ -69,7 +79,7 @@ def terrain(source, tiles):
     bounds = {}
 
     def save(tile, grid):
-        file = ASSETS / "terrain" / f"{tile.key()}.bin"
+        file = args.assets / "terrain" / f"{tile.key()}.bin"
         write_asset(file, grid.tobytes())
         bounds[tile] = (float(grid.min()), float(grid.max()))
 
@@ -88,4 +98,4 @@ def terrain(source, tiles):
 
 if __name__ == "__main__":
     options = parse_args()
-    terrain(Source(options), plan(options))
+    terrain(Source(options), options, plan(options))

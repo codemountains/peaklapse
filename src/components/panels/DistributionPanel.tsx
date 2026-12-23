@@ -15,6 +15,7 @@ function position(value: number, min: number, max: number) {
 }
 
 export function DistributionPanel({ close }: { close: () => void }) {
+  const closest = useSimulation((s) => s.area.peaks[0].name + '最寄り')
   const { model, series, index, cells, field, layer } = useSimulation((s) => s.forecast)
   const [pressure, setPressure] = useState(layer?.pressureHPa ?? 700)
   const [selection, setSelection] = useState<string>()
@@ -65,7 +66,7 @@ export function DistributionPanel({ close }: { close: () => void }) {
           const b = cell.profile?.bands.find((b) => b.pressureHPa === pressure)
           const from = b?.level.windFromDeg
           const wind = b?.level.windSpeedMs
-          const label = i === 0 ? '槍ヶ岳最寄り' : `北緯${cell.sample.lat}度 東経${cell.sample.lon}度`
+          const label = i === 0 ? closest : `北緯${cell.sample.lat}度 東経${cell.sample.lon}度`
           const info = b
             ? `雲量${Math.round(b.cover)}%、風速${wind?.toFixed(1)} m/s${wind && from != null ? '、風向' + (Math.round(from) % 360) + '度' : ''}`
             : '欠損'
@@ -101,7 +102,7 @@ export function DistributionPanel({ close }: { close: () => void }) {
       </div>
       <div className="distribution-reading" aria-label="選択した予報格子">
         <div>
-          {selected === cells[0] ? '槍ヶ岳最寄り' : '選択地点'} · {lat.toFixed(3)}°N {lon.toFixed(3)}°E
+          {selected === cells[0] ? closest : '選択地点'} · {lat.toFixed(3)}°N {lon.toFixed(3)}°E
         </div>
         {level ? (
           <strong>

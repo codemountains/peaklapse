@@ -1,5 +1,14 @@
 import { MathUtils, Raycaster, Vector2, Vector3, type PerspectiveCamera } from 'three/webgpu'
-import { aimed, cameraLimits, cameraPreset, type CameraPreset, type Pose } from './CameraPresets'
+import { defaultArea, type MountainArea, type Peak } from '../../utils/geo'
+import {
+  aimed,
+  cameraLimits,
+  cameraPreset,
+  cameraRadius,
+  peakOverview,
+  type CameraPreset,
+  type Pose,
+} from './CameraPresets'
 import { avoidTerrain, eyeHeight, pickTerrain, type Surface } from './TerrainCollision'
 
 const { clamp, degToRad, radToDeg } = MathUtils
@@ -26,6 +35,8 @@ interface Flight {
 }
 
 interface Options {
+  area?: MountainArea
+  peak?: Peak
   view?: CameraPreset
   pose?: Pose | null
   picking?: () => boolean
@@ -36,6 +47,8 @@ export class CameraController {
   private readonly camera: PerspectiveCamera
   private readonly canvas: HTMLCanvasElement
   private readonly terrain: Surface
+  private readonly area: MountainArea
+  private readonly radius: number
   private readonly pointer = new Map<number, Vector2>()
   private readonly lifetime = new AbortController()
   private readonly current: Pose
@@ -59,11 +72,16 @@ export class CameraController {
     this.canvas = canvas
     this.terrain = terrain
     this.options = initial
-    this.current = initial.pose
-      ? clone(initial.pose)
-      : cameraPreset(initial.view ?? 'sea', camera.aspect < 1)
+    this.area = initial.area ?? defaultArea
+    this.radius = cameraRadius(this.area)
+    if (initial.pose) this.current = clone(initial.pose)
+    else if (initial.peak && initial.peak.id !== this.area.peaks[0].id)
+      this.current = peakOverview(initial.peak, this.area)
+    else {
+      this.current = cameraPreset(initial.view ?? 'sea', camera.aspect < 1, this.area)
+      this.perched = initial.view === 'summit'
+    }
     this.sharedAltitude = initial.pose?.eye.y
-    this.perched = !initial.pose && initial.view === 'summit'
     this.goal = clone(this.current)
     this.update(0)
     const options = { signal: this.lifetime.signal }
@@ -106,7 +124,13 @@ export class CameraController {
 
   flyTo(preset: CameraPreset) {
     this.perched = preset === 'summit'
-    this.begin(cameraPreset(preset, this.camera.aspect < 1), 1.7)
+    this.begin(cameraPreset(preset, this.camera.aspect < 1, this.area), 1.7)
+  }
+
+  flyToPeak(peak: Peak) {
+    if (peak.id === this.area.peaks[0].id) return this.reset()
+    this.perched = false
+    this.begin(peakOverview(peak, this.area), 1.7)
   }
 
   reset() {
@@ -143,7 +167,7 @@ export class CameraController {
     // altitude as finer tiles arrive, while applying collision checks each frame.
     if (this.sharedAltitude !== undefined) goal.eye.y = this.sharedAltitude
     if (this.perched) goal.eye.y = terrain.heightAt(goal.eye.x, goal.eye.z) + eyeHeight
-    avoidTerrain(terrain, goal.eye)
+    avoidTerrain(terrain, goal.eye, this.radius)
     if (flight) {
       flight.elapsed += seconds
       const t = flight.duration ? Math.min(1, flight.elapsed / flight.duration) : 1
@@ -154,7 +178,7 @@ export class CameraController {
     } else {
       interpolate(current, current, goal, 1 - Math.exp(-seconds * 13))
     }
-    avoidTerrain(terrain, current.eye)
+    avoidTerrain(terrain, current.eye, this.radius)
     camera.position.copy(current.eye)
     camera.rotation.set(current.pitch, -current.yaw, 0, 'YXZ')
     camera.updateMatrixWorld()

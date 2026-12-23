@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useSimulation } from '../../stores/simulation'
+import { cameraOptions } from '../../engine/camera/CameraPresets'
 import { models, resolution } from '../../stores/forecast'
 import type { ForecastModel } from '../../weather/openMeteo'
 import { preset, type WeatherId } from '../../weather'
@@ -23,15 +24,6 @@ const weatherOptions = {
   overcast: { label: '曇天', icon: Cloudy },
 } satisfies Record<WeatherId, { label: string; icon: typeof Sun }>
 
-const forecastViews = [
-  ['南東上空', '槍ヶ岳を見渡す'],
-  ['槍ヶ岳山頂', '穂高連峰を望む'],
-  ['穂高連峰', '北の槍ヶ岳を望む'],
-  ['北東上空', '槍ヶ岳と穂高連峰を望む'],
-  ['槍沢', '谷から槍ヶ岳を見上げる'],
-]
-const mockViews = forecastViews.with(3, ['雲海の上', '雲の広がりを見渡す'])
-
 type Selector = 'weather' | 'view'
 interface Props {
   active: Selector | null
@@ -41,7 +33,12 @@ interface Props {
 export function Presets({ active, onOpen }: Props) {
   const weather = useSimulation((s) => s.weather)
   const mock = useSimulation((s) => s.mock)
-  const views = mock ? mockViews : forecastViews
+  const area = useSimulation((s) => s.area)
+  const views = cameraOptions(area).map((option) =>
+    mock && option.id === 'sea'
+      ? { ...option, label: '雲海の上', detail: '雲の広がりを見渡す' }
+      : option,
+  )
   const model = useSimulation((s) => s.forecast.model)
   const view = useSimulation((s) => s.view)
   const WeatherIcon = weatherOptions[weather].icon
@@ -127,14 +124,14 @@ export function Presets({ active, onOpen }: Props) {
         </section>
       )}
       <span className="divider" />
-      {trigger('view', '視点プリセット', views[view][0], Binoculars)}
+      {trigger('view', '視点プリセット', views[view].label, Binoculars)}
       {active === 'view' && (
         <section id="view" aria-label="視点" className="glass popup preset-list">
           <h2>視点プリセット</h2>
-          {views.map(([label, detail], index) => (
+          {views.map(({ id, label, detail }, index) => (
             <button
               type="button"
-              key={label}
+              key={id}
               aria-pressed={view === index}
               onClick={() => select(() => useSimulation.getState().setView(index))}
             >

@@ -46,8 +46,12 @@ export class Engine {
     const { signal } = this.lifetime
     const { canvas, host } = this
     if (signal.aborted) return
+    const { area } = getState()
+    const origin = area.peaks[0]
+    const views = cameraViews(area)
     setState({ status: 'loading', message: '' })
-    canvas.setAttribute('aria-label', '北アルプスの3Dビュー')
+    canvas.setAttribute('aria-label', area.name + 'の3Dビュー')
+    canvas.dataset.area = area.id
     host.append(canvas)
     try {
       const { renderer, backend, maxSize, anisotropy, constrained } = await createRenderer(
@@ -84,7 +88,7 @@ export class Engine {
 
       const scene = new Scene()
       const camera = new PerspectiveCamera(46, innerWidth / innerHeight, 0.7, 90000)
-      const sun = new SunController(scene, size)
+      const sun = new SunController(scene, size, origin)
       const weather = new WeatherRenderer()
       this.cleanup.push(() => weather.dispose())
       const meter = new FrameMeter(renderer)
@@ -98,6 +102,7 @@ export class Engine {
         (m) => shadeTerrain(m, weather, noise, sun),
         anisotropy,
         noise.detail,
+        area,
       )
       this.cleanup.push(() => terrain.dispose())
       await terrain.init()
@@ -105,13 +110,22 @@ export class Engine {
 
       const initial = getState()
       const controls = new CameraController(camera, canvas, terrain, {
-        view: cameraViews[initial.view],
+        area,
+        view: views[initial.view],
+        peak:
+          initial.cameraCommand?.action === 'peak'
+            ? area.peaks.find((p) => p.id === initial.point.id)
+            : undefined,
         pose: initial.getCameraPose(),
         picking: () => getState().picking,
         onPick(hit) {
-          const point = hit && terrainPoint(Math.round(hit.x), Math.round(hit.z), Math.round(hit.y))
+          const point =
+            hit && terrainPoint(Math.round(hit.x), Math.round(hit.z), Math.round(hit.y), area)
           if (point) getState().setPoint(point)
-          else setState({ notice: '槍ヶ岳から50 km以内の地表を選んでください。' })
+          else
+            setState({
+              notice: origin.name + 'から' + area.radiusKm + ' km以内の地表を選んでください。',
+            })
         },
       })
       window.addEventListener(
@@ -131,7 +145,7 @@ export class Engine {
       )
       const getCameraPose = () => controls.snapshot()
       setState({ getCameraPose })
-      const labels = new PeakLabels(host)
+      const labels = new PeakLabels(host, area)
       this.cleanup.push(
         () => {
           // GPU fallback retains the pose without keeping the old terrain alive.
@@ -185,12 +199,15 @@ export class Engine {
         }
         if (date !== state.date) {
           date = state.date
-          setState(daylightHours(date))
+          setState(daylightHours(date, origin))
         }
         if (state.cameraCommand && state.cameraCommand.id !== command) {
           command = state.cameraCommand.id
           if (state.cameraCommand.action === 'north') controls.north()
-          else controls.flyTo(cameraViews[state.view])
+          else if (state.cameraCommand.action === 'peak') {
+            const peak = area.peaks.find((p) => p.id === state.point.id)
+            if (peak) controls.flyToPeak(peak)
+          } else controls.flyTo(views[state.view])
         }
 
         terrain.update(camera, canvas.height, quality, state.wireframe)
@@ -245,7 +262,7 @@ export class Engine {
         )
         pipeline.render(camera)
         const selected =
-          !state.mock && !state.picking && (state.comparing || state.point.name !== '槍ヶ岳')
+          !state.mock && !state.picking && (state.comparing || state.point.id !== origin.id)
         labels.update(state.labels, camera, terrain, now, selected ? state.point : null)
         if (now - lastRead > 50) {
           lastRead = now

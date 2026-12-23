@@ -4,6 +4,7 @@ import { useSimulation } from '../stores/simulation'
 import { useForecast, usePlayback } from './clock'
 import { models } from '../stores/forecast'
 import { Heading } from './Heading'
+import { MountainPicker } from './MountainPicker'
 import { MapTools } from './controls/MapTools'
 import { Presets } from './controls/Presets'
 import { Timeline } from './controls/Timeline'
@@ -39,6 +40,7 @@ function ForecastStatus() {
 }
 
 function Status() {
+  const area = useSimulation((s) => s.area)
   const status = useSimulation((s) => s.status)
   const message = useSimulation((s) => s.message)
   if (status === 'error')
@@ -56,7 +58,7 @@ function Status() {
   return (
     <div role="status" className={`engine-status glass flex items-center gap-3 ${status}`}>
       {status === 'loading' && <LoaderCircle size={18} className="motion-safe:animate-spin shrink-0" />}
-      {message || '北アルプスの地形を読み込んでいます'}
+      {message || `${area.name}の地形を読み込んでいます`}
     </div>
   )
 }
@@ -92,6 +94,7 @@ function stopPicking() {
 }
 
 export function Overlay() {
+  const [searching, setSearching] = useState(false)
   const [popup, setPopup] = useState<Popup>(null)
   const [hidden, setHidden] = useState(false)
   const debug = useSimulation((s) => s.debug)
@@ -138,6 +141,12 @@ export function Overlay() {
       {!hidden && !picking && (
         <Heading
           expanded={popup === 'distribution'}
+          onSearch={() => {
+            if (debug) closeDebug()
+            setPopup(null)
+            useSimulation.setState({ playing: false })
+            setSearching(true)
+          }}
           onCompare={() => {
             if (debug) closeDebug()
             setPopup(null)
@@ -150,6 +159,7 @@ export function Overlay() {
           }}
         />
       )}
+      <MountainPicker open={searching} onClose={() => setSearching(false)} />
       <Status />
       <Notice />
       {picking && (

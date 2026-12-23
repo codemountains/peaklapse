@@ -7,11 +7,11 @@ export interface Surface {
 
 export const eyeHeight = 1.7
 
-export function avoidTerrain(surface: Surface, eye: Vector3) {
+export function avoidTerrain(surface: Surface, eye: Vector3, limit: number) {
   const radius = Math.hypot(eye.x, eye.z)
-  if (radius > cameraLimits.radius) {
-    eye.x *= cameraLimits.radius / radius
-    eye.z *= cameraLimits.radius / radius
+  if (radius > limit) {
+    eye.x *= limit / radius
+    eye.z *= limit / radius
   }
   const floor = surface.heightAt(eye.x, eye.z) + eyeHeight
   eye.y = Math.max(floor, Math.min(cameraLimits.altitude, eye.y))

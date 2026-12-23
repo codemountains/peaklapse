@@ -9,6 +9,7 @@ import { createTree, TerrainLOD, type Manifest, type Quality, type TileNode } fr
 import { TerrainTile } from './TerrainTile'
 import { terrainMaterial } from './TerrainMaterial'
 import { TileCache } from './TileCache'
+import { defaultArea, type MountainArea } from '../../utils/geo'
 
 async function request(path: string, signal: AbortSignal) {
   const base = import.meta.env.VITE_ASSET_BASE ?? import.meta.env.BASE_URL + 'assets'
@@ -21,6 +22,7 @@ export class TerrainManager {
   private readonly scene: Scene
   private readonly base: MeshStandardNodeMaterial
   private readonly anisotropy: number
+  private readonly area: MountainArea
   private readonly lifetime = new AbortController()
   private readonly cache = new TileCache()
   private readonly active = new Set<TerrainTile>()
@@ -41,7 +43,9 @@ export class TerrainManager {
     customize?: (material: MeshStandardNodeMaterial) => void,
     anisotropy = 4,
     detail?: Data3DTexture,
+    area = defaultArea,
   ) {
+    this.area = area
     this.scene = scene
     this.anisotropy = Math.max(1, anisotropy)
     this.base = terrainMaterial(detail)
@@ -50,10 +54,15 @@ export class TerrainManager {
 
   async init() {
     const { signal } = this.lifetime
-    const response = await request('terrain/manifest.json', signal)
+    const response = await request(this.area.assetPath + 'terrain/manifest.json', signal)
     const manifest: Manifest = await response.json()
     signal.throwIfAborted()
+    const summit = this.area.peaks[0]
+    if (manifest.lat !== summit.lat || manifest.lon !== summit.lon)
+      throw new Error(this.area.name + 'の地形データと原点が一致しません')
     this.roots = createTree(manifest)
+    if (!this.roots.some((node) => node.contains(0, 0)))
+      throw new Error(this.area.name + 'の中心の地形データがありません')
     this.lod = new TerrainLOD(this.roots)
     let next = 0
     const loadRoots = async () => {
@@ -67,9 +76,10 @@ export class TerrainManager {
   }
 
   private async load(node: TileNode, signal: AbortSignal) {
+    const path = this.area.assetPath
     const [dem, blob] = await Promise.all([
-      request('terrain/' + node.id + '.bin', signal).then((r) => r.arrayBuffer()),
-      request('imagery/' + node.id + '.jpg', signal).then((r) => r.blob()),
+      request(path + 'terrain/' + node.id + '.bin', signal).then((r) => r.arrayBuffer()),
+      request(path + 'imagery/' + node.id + '.jpg', signal).then((r) => r.blob()),
     ])
     signal.throwIfAborted()
     const bitmap = await createImageBitmap(blob)

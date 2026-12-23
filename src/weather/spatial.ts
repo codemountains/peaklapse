@@ -26,15 +26,16 @@ export interface WeatherField {
 
 export function forecastCell(
   sample: ForecastCell['sample'],
+  origin: ForecastSeries['origin'],
   offsets?: ReturnType<typeof windOffsets>,
 ): ForecastCell {
-  const { x, z } = geoToWorld(sample.lat, sample.lon)
-  const profile = estimateProfile(sample.levels, sample.model, offsets)
+  const { x, z } = geoToWorld(sample.lat, sample.lon, 0, origin)
+  const profile = estimateProfile(sample.levels, sample.model, origin.elevation, offsets)
   return { x, z, sample, profile }
 }
 
 export function cellAt(series: ForecastSeries, index: number): ForecastCell {
-  return forecastCell(sampleForecast(series, index), windOffsets(series, index))
+  return forecastCell(sampleForecast(series, index), series.origin, windOffsets(series, index))
 }
 
 // A missing column is not a clear sky. Keep the original cells for inspection,

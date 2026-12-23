@@ -6,7 +6,7 @@ from time import time
 
 from generate_terrain import terrain
 from generate_textures import textures
-from gsi import ASSETS, GUTTER, HOST, SEGMENTS, Source, parse_args, plan, timestamp, write_asset
+from gsi import GUTTER, HOST, SEGMENTS, Source, parse_args, plan, timestamp, write_asset
 
 
 def write_json(path, obj):
@@ -15,9 +15,9 @@ def write_json(path, obj):
 
 
 def generate(source, args, tiles):
-    bounds, dem_fallback = terrain(source, tiles)
+    bounds, dem_fallback = terrain(source, args, tiles)
     sizes, image_fallback = textures(source, args, tiles)
-    directory = ASSETS / "terrain"
+    directory = args.assets / "terrain"
     rows = [{"z": t.z, "x": t.x, "y": t.y, "min": lo, "max": hi, "res": sizes[t]}
             for t, (lo, hi) in bounds.items()]
     write_json(directory / "sources.json", {

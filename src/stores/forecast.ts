@@ -1,3 +1,4 @@
+import type { Peak } from '../utils/geo'
 import type { CloudProfile, ForecastLayer } from '../weather/cloudLayer'
 import { cellAt, weatherField, type ForecastCell, type WeatherField } from '../weather/spatial'
 import {
@@ -58,7 +59,7 @@ export function forecastFrame(
   const minute = Math.round(index * 60)
   index = minute / 60
   const cells = series?.cells.map((cell) => cellAt(cell, index)) ?? []
-  // HUD numbers always refer to the grid point returned for Yari. A partial
+  // HUD numbers always refer to the area's central grid point. A partial
   // outage there need not stop rendering the surrounding mountain range.
   const sample = cells[0]?.sample ?? null
   const profile = cells[0]?.profile ?? null
@@ -97,6 +98,7 @@ export class ForecastLoader {
   fetch(
     model: ForecastModel,
     startMs: number,
+    origin: Peak,
     force: boolean,
     receive: (result: ForecastRegion | string) => void,
   ) {
@@ -104,7 +106,7 @@ export class ForecastLoader {
     if (pending && !force) return pending.promise
     pending?.controller.abort()
     const controller = new AbortController()
-    const promise = this.load(model, startMs, controller).then((result) => {
+    const promise = this.load(model, startMs, origin, controller).then((result) => {
       if (controller !== this.active.get(model)?.controller) return
       this.active.delete(model)
       receive(result)
@@ -113,10 +115,10 @@ export class ForecastLoader {
     return promise
   }
 
-  private async load(model: ForecastModel, startMs: number, controller: AbortController) {
+  private async load(model: ForecastModel, startMs: number, origin: Peak, controller: AbortController) {
     const timeout = setTimeout(() => controller.abort(), 15_000)
     try {
-      return await this.provider.load(model, startMs, controller.signal)
+      return await this.provider.load(model, startMs, controller.signal, origin)
     } catch {
       return controller.signal.aborted
         ? '予報の取得がタイムアウトしました'

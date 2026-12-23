@@ -1,0 +1,20 @@
+[
+  {
+    "id": "yari",
+    "name": "北アルプス",
+    "radiusKm": 50,
+    "searchRadiusKm": 20,
+    "featured": [
+      "mountain-000533", "mountain-000534", "mountain-000535", "mountain-000536",
+      "mountain-000537", "mountain-000538", "mountain-000539", "mountain-000540",
+      "mountain-000541", "mountain-000517", "mountain-000528", "mountain-000527"
+    ]
+  },
+  {
+    "id": "fuji",
+    "name": "富士山周辺",
+    "radiusKm": 20,
+    "searchRadiusKm": 20,
+    "featured": ["mountain-000396", "mountain-000398", "mountain-000399", "mountain-000397"]
+  }
+]

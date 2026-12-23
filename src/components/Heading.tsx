@@ -1,15 +1,17 @@
-import { Cloud, Grid3X3, ChartColumn, Wind } from 'lucide-react'
+import { Cloud, Grid3X3, ChartColumn, Search, Wind } from 'lucide-react'
 import { useSimulation } from '../stores/simulation'
 import { models, spacingKm } from '../stores/forecast'
 import { jstStamp, jstTime } from './clock'
 
 interface Props {
   expanded: boolean
+  onSearch: () => void
   onGrid: () => void
   onCompare: () => void
 }
 
-export function Heading({ expanded, onGrid, onCompare }: Props) {
+export function Heading({ expanded, onSearch, onGrid, onCompare }: Props) {
+  const summit = useSimulation((s) => s.area.peaks[0])
   const ready = useSimulation((s) => s.status === 'ready')
   const comparing = useSimulation((s) => s.comparing)
   const date = useSimulation((s) => s.date)
@@ -32,9 +34,21 @@ export function Heading({ expanded, onGrid, onCompare }: Props) {
           <path d="m2 25 7-5 4-6 4 2 5-5 5-10 4 10 7 9 3-2 7 7" />
           <path d="m27 2-1 12-4 3-5 9m9-12 1 4 4 3 2 5" />
         </svg>
-        <h1>槍ヶ岳</h1>
+        <h1 aria-label={summit.name}>
+          <button
+            type="button"
+            className="mountain-trigger flex items-center"
+            aria-label="山を検索"
+            title="山を検索"
+            aria-haspopup="dialog"
+            onClick={onSearch}
+          >
+            {summit.name}
+            <Search size={17} />
+          </button>
+        </h1>
         <span className="altitude">
-          3,180 <span>m</span>
+          {summit.elevation.toLocaleString('ja-JP')} <span>m</span>
         </span>
         <span className="demo">{mock ? '開発用モック' : models[model]}</span>
       </div>

@@ -1,7 +1,7 @@
 import { DataUtils } from 'three/webgpu'
 import { expect, it } from 'vitest'
 import { WeatherRenderer } from '../src/engine/clouds/WeatherRenderer'
-import { worldToGeo } from '../src/utils/geo'
+import { defaultArea, worldToGeo } from '../src/utils/geo'
 import { preset } from '../src/weather'
 import { pressureLevels, type ForecastSeries } from '../src/weather/openMeteo'
 import { cellAt, weatherAt, weatherField } from '../src/weather/spatial'
@@ -27,7 +27,7 @@ function cell(x: number, z: number, cover: number | null, from = 270, height = 3
       windSpeedMs: 10,
     })),
   }))
-  return cellAt({ hours, model: 'jma_msm', raw: null, fetchedAt: 0 }, 1)
+  return cellAt({ origin: defaultArea.peaks[0], hours, model: 'jma_msm', raw: null, fetchedAt: 0 }, 1)
 }
 
 it('実座標を地形の東+X・北−Zに配置し、気圧面ごとの海抜高度から水平補間する', () => {

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronUp, ChevronDown, MapPin, RefreshCw } from 'lucide-react'
 import { useSimulation } from '../../stores/simulation'
 import { forecastFrame, HOUR, MAX_AGE_MS, modelIds, models } from '../../stores/forecast'
-import { peaks, worldToGeo } from '../../utils/geo'
+import { worldToGeo } from '../../utils/geo'
 import { pointWeather, type PointWeather } from '../../weather/point'
-import type { SelectedPoint } from '../../stores/share'
+import { pointParameter, type SelectedPoint } from '../../stores/share'
 import type { ForecastModel, ForecastRegion } from '../../weather/openMeteo'
 import type { WeatherField } from '../../weather/spatial'
 import { jstStamp } from '../clock'
@@ -133,12 +133,13 @@ function ComparisonTable() {
 }
 
 function Summit() {
+  const summit = useSimulation((s) => s.area.peaks[0])
   const { field, model } = useSimulation((s) => s.forecast)
-  const value = pointWeather(field, peaks[0])
+  const value = pointWeather(field, summit)
   return (
     <div className="summit-reading">
       <h3>
-        槍ヶ岳山頂 3,180 m <span>{models[model]}</span>
+        {summit.name}山頂 {summit.elevation.toLocaleString('ja-JP')} m <span>{models[model]}</span>
       </h3>
       <div>
         気温 {number(value.temperatureC)} °C 風速 {number(value.windSpeedMs)} m/s 降水{' '}
@@ -150,15 +151,24 @@ function Summit() {
 
 export function ComparisonPanel({ close }: { close: () => void }) {
   const [compact, setCompact] = useState(false)
+  const area = useSimulation((s) => s.area)
+  const peaks = area.peaks
+  const options = useMemo(
+    () =>
+      peaks.map((p) => ({
+        peak: p,
+        value: pointParameter(area, p),
+      })),
+    [area, peaks],
+  )
   const point = useSimulation((s) => s.point)
   const { model, index, startMs } = useSimulation((s) => s.forecast)
   const selector = useRef<HTMLSelectElement>(null)
   useEffect(() => {
     selector.current?.focus({ preventScroll: true })
   }, [])
-  const { lat, lon } = worldToGeo(point.x, point.elevation, point.z)
+  const { lat, lon } = worldToGeo(point.x, point.elevation, point.z, peaks[0])
   const target = jstStamp(startMs + Math.round(index * HOUR))
-  const custom = !peaks.some((p) => p.name === point.name)
   const end = startMs + Math.ceil(index) * HOUR
   return (
     <section
@@ -192,16 +202,21 @@ export function ComparisonPanel({ close }: { close: () => void }) {
       <div className="point-control flex items-center">
         <select
           ref={selector}
-          value={point.name}
+          value={point.id ? pointParameter(area, point) : point.name}
           aria-label="予報地点"
           onChange={(e) => {
-            const peak = peaks.find((p) => p.name === e.target.value)
+            const peak = options.find((p) => p.value === e.target.value)?.peak
             if (peak) useSimulation.getState().setPoint(peak)
           }}
         >
-          {(custom ? [point, ...peaks] : peaks).map((p) => (
-            <option key={p.name} value={p.name}>
-              {p.name} {Math.round(p.elevation).toLocaleString('ja-JP')} m
+          {!point.id && (
+            <option value={point.name}>
+              {point.name} {point.elevation.toLocaleString('ja-JP')} m
+            </option>
+          )}
+          {options.map(({ peak: p, value }) => (
+            <option key={p.id} value={value}>
+              {p.name} {p.elevation.toLocaleString('ja-JP')} m{p.representative && '（代表点）'}
             </option>
           ))}
         </select>
@@ -221,9 +236,10 @@ export function ComparisonPanel({ close }: { close: () => void }) {
         <b>{target} JST</b>
       </div>
       <ComparisonTable />
-      {point.name !== peaks[0].name && <Summit />}
+      {point.id !== peaks[0].id && <Summit />}
       <div className="comparison-help">
         <p>モデル名を押すと3D表示が切り替わります。</p>
+        {point.representative && <p>代表点の標高は地表の推定値です。</p>}
         <p>気温・風・雲量は指定標高での推定値です。</p>
         <p>
           降水・降雪は {jstStamp(end - HOUR)}〜{jstStamp(end).slice(-5)} の地上での合計です。

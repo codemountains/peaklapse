@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { MountainArea, Peak } from '../utils/geo'
 import { preset, type WeatherId, type CloudSettings } from '../weather'
 import type { ForecastModel, ForecastRegion } from '../weather/openMeteo'
 import { restoreFromUrl, type Pose, type SelectedPoint } from './share'
@@ -34,6 +35,8 @@ export interface Stats {
 }
 
 export interface SimulationState {
+  area: MountainArea
+  selectMountain(area: MountainArea, peak: Peak): void
   /** JST date and minutes since local midnight. */
   date: string
   minutes: number
@@ -41,7 +44,7 @@ export interface SimulationState {
   sunrise: number | null
   sunset: number | null
   view: number
-  cameraCommand: { id: number; action: 'view' | 'north' } | null
+  cameraCommand: { id: number; action: 'view' | 'north' | 'peak' } | null
   heading: number
   forecast: ForecastWindow
   sources: Partial<Record<ForecastModel, ForecastRegion | string>>
@@ -98,13 +101,22 @@ function cached(model: ForecastModel) {
     : null
 }
 
-// All entries in sources belong to the same 24-hour window. Only the active
+// Preserve the selected instant as the window rolls across an hour boundary.
+function currentWindow(forecast: ForecastWindow) {
+  const startMs = currentHour()
+  const index = Math.max(0, Math.min(LAST_HOUR, forecast.index + (forecast.startMs - startMs) / HOUR))
+  return { startMs, index }
+}
+
+// All entries in sources belong to the same area and 24-hour window. Only the active
 // model may change the rendered field, even when requests finish out of order.
 function requestModel(model: ForecastModel, force = false) {
-  const { forecast, sources } = useSimulation.getState()
+  const { area, forecast, sources } = useSimulation.getState()
   if (!force && cached(model)) return
-  useSimulation.setState({ sources: { ...sources, [model]: undefined } })
-  return loader.fetch(model, forecast.startMs, force, (result) => {
+  if (sources[model] !== undefined) {
+    useSimulation.setState({ sources: { ...sources, [model]: undefined } })
+  }
+  return loader.fetch(model, forecast.startMs, area.peaks[0], force, (result) => {
     useSimulation.setState(({ forecast, sources }) => {
       const next = { sources: { ...sources, [model]: result } }
       if (forecast.model !== model) return next
@@ -114,8 +126,55 @@ function requestModel(model: ForecastModel, force = false) {
   })
 }
 
+function requestComparisons(active: ForecastModel, force = false) {
+  for (const model of modelIds) if (model !== active) void requestModel(model, force)
+}
+
 export const useSimulation = create<SimulationState>((set, get) => ({
   ...forecastFrame(restored.model, initialHour, restored.index),
+  area: restored.area,
+  selectMountain: (area, peak) => {
+    const { area: previous, forecast, mock, cameraCommand } = get()
+    const selection = {
+      point: peak,
+      view: INITIAL_VIEW,
+      cameraCommand: { id: (cameraCommand?.id ?? 0) + 1, action: 'peak' as const },
+      comparing: peak.id !== area.peaks[0].id,
+      picking: false,
+      playing: false,
+      notice: '',
+    }
+    if (area.id === previous.id) {
+      set(selection)
+      if (currentHour() !== forecast.startMs) return void get().loadForecast(forecast.model)
+      if (mock) void get().loadForecast(forecast.model)
+      if (selection.comparing) requestComparisons(forecast.model)
+      else loader.cancel(forecast.model)
+      return
+    }
+
+    // Abort every model before replacing the projection. Subscribers must
+    // never see a new area with the previous terrain's camera or weather.
+    loader.cancel()
+    const { startMs, index } = currentWindow(forecast)
+    set({
+      area,
+      ...selection,
+      ...forecastFrame(forecast.model, startMs, index),
+      sources: {},
+      mock: false,
+      haze: 1,
+      status: 'loading',
+      message: '',
+      sunrise: null,
+      sunset: null,
+      heading: 0,
+      getCameraPose: () => null,
+      stats: {},
+    })
+    void requestModel(forecast.model)
+    if (selection.comparing) requestComparisons(forecast.model)
+  },
   sources: {},
   point: restored.point,
   notice: restored.notice,
@@ -127,16 +186,14 @@ export const useSimulation = create<SimulationState>((set, get) => ({
     set({ comparing, picking: false })
     const { forecast } = get()
     if (!comparing) return loader.cancel(forecast.model)
-    for (const model of modelIds) {
-      if (model !== forecast.model) void requestModel(model)
-    }
+    requestComparisons(forecast.model)
   },
   mock: false,
   playing: false,
   sunrise: null,
   sunset: null,
   view: restored.view,
-  cameraCommand: null,
+  cameraCommand: restored.focusPeak ? { id: 1, action: 'peak' } : null,
   heading: 0,
   weather: 'sea',
   clouds: preset('sea'),
@@ -164,12 +221,10 @@ export const useSimulation = create<SimulationState>((set, get) => ({
     })),
   loadForecast: async (model, force = false) => {
     const { forecast, comparing } = get()
-    const startMs = currentHour()
+    const { startMs, index } = currentWindow(forecast)
     const rolled = startMs !== forecast.startMs
     if (rolled) loader.cancel()
     else if (!comparing) loader.cancel(model)
-    // Preserve the selected instant as the window rolls across an hour boundary.
-    const index = Math.max(0, Math.min(LAST_HOUR, forecast.index + (forecast.startMs - startMs) / HOUR))
     const series = force || rolled ? null : cached(model)
     set({
       ...forecastFrame(model, startMs, index, series),
@@ -178,9 +233,7 @@ export const useSimulation = create<SimulationState>((set, get) => ({
       playing: false,
       haze: 1,
     })
-    if (comparing && (rolled || force)) {
-      for (const other of modelIds) if (other !== model) void requestModel(other, force)
-    }
+    if (comparing && (rolled || force)) requestComparisons(model, force)
     if (!series) await requestModel(model, force)
   },
   selectHour: (value, play = false) => {

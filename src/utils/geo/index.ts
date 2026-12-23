@@ -1,4 +1,4 @@
-import data from './peaks.json'
+import catalog from './areas.json'
 import { Vector3 } from 'three/webgpu'
 
 export interface Origin {
@@ -6,9 +6,36 @@ export interface Origin {
   lon: number
 }
 
+export interface Mountain extends Origin {
+  id: string
+  name: string
+  reading: string
+  romaji: string
+  aliases: string
+  prefectures: string
+  region: string
+  representative: boolean
+  elevation: number
+}
+
+export interface Peak extends Mountain {
+  x: number
+  z: number
+}
+
+export interface MountainArea {
+  id: string
+  name: string
+  radiusKm: number
+  assetPath: string
+  featured: string[]
+  peaks: Peak[]
+}
+
 const radians = Math.PI / 180
 const radius = 6378137
-export const yari: Origin = { lat: 36 + 20 / 60 + 31 / 3600, lon: 137 + 38 / 60 + 51 / 3600 }
+const { lat, lon } = catalog[0].peaks[0]
+export const yari: Origin = { lat, lon }
 
 // Web Mercator is conformal. Anchor its scale to ground metres at the summit.
 // Subtract the origin in double precision before building Float32 GPU attributes.
@@ -42,13 +69,13 @@ export function tileBounds(zoom: number, column: number, row: number, origin = y
   return { x, z, size }
 }
 
-// 国土地理院「立体地図（日本の主な山岳）」緯度36°・経度137°に続く分秒。
-// https://maps.gsi.go.jp/3d/mountain/mountain.html
-const coordinates = data as [string, number, number, number, number, number][]
-
-export const peaks = coordinates.map(([name, m, s, em, es, elevation]) => {
-  const lat = 36 + m / 60 + s / 3600
-  const lon = 137 + em / 60 + es / 3600
-  const { x, z } = geoToWorld(lat, lon, elevation)
-  return { name, lat, lon, elevation, x, z }
-})
+// MountainSet JP の地点を山域別に抽出。各山域の先頭が地形と予報の共通原点。
+export const areas: MountainArea[] = catalog.map((area) => ({
+  ...area,
+  peaks: area.peaks.map((peak) => {
+    const { x, z } = geoToWorld(peak.lat, peak.lon, peak.elevation, area.peaks[0])
+    return { ...peak, x, z }
+  }),
+}))
+export const defaultArea = areas[0]
+export const peaks = defaultArea.peaks

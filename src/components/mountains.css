@@ -1,0 +1,97 @@
+.mountain-trigger {
+  pointer-events: auto;
+  gap: 6px;
+  margin-block: -8px;
+  padding-block: 8px;
+  border-radius: 7px;
+  text-shadow: inherit;
+}
+.mountain-trigger svg { filter: drop-shadow(0 1px 3px #12203b88); }
+
+.peak-ui .mountain-picker {
+  --inset: max(var(--top), (100dvh - 526px) / 2);
+  margin: var(--inset) auto auto;
+  width: min(420px, calc(100vw - 2 * var(--edge)));
+  max-height: min(526px, calc(100dvh - var(--inset) - var(--edge) - env(safe-area-inset-bottom)));
+  padding: 14px 10px 10px 14px;
+  border-radius: 20px;
+  background: rgb(17 26 37 / 93%);
+  color: var(--snow);
+  pointer-events: auto;
+}
+.mountain-picker[open] { display: flex; flex-direction: column; }
+.mountain-picker::backdrop { background: #08131e66; }
+.mountain-picker label {
+  flex: 1;
+  min-width: 0;
+  background: var(--frost);
+  border-radius: 12px;
+  padding-inline: 13px;
+}
+.mountain-picker input {
+  font-size: 16px;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  user-select: text;
+}
+.mountain-picker input::placeholder { color: var(--haze); font-size: 14px; }
+.mountain-picker label:focus-within { box-shadow: 0 0 0 1px var(--light); }
+.peak-ui .mountain-picker input:focus-visible { outline: none; }
+.mountain-picker button:focus-visible { outline-offset: -2px; }
+.mountain-picker .mountain-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  flex: none;
+  color: var(--haze);
+}
+.mountain-filters { margin: 10px 4px 6px; gap: 22px; color: var(--haze); }
+.mountain-filters button { height: 38px; font-size: 13px; border-bottom: 2px solid transparent; }
+.mountain-picker [aria-pressed=true], .mountain-picker [aria-current] { color: var(--light); }
+.mountain-filters [aria-pressed=true] { border-color: currentColor; }
+.mountain-filters span { font-size: 12px; margin-left: 4px; }
+.mountain-picker p { margin: 4px; color: var(--light); font-size: 12px; }
+.mountain-picker p button { text-decoration: underline; margin-left: 5px; }
+.mountain-picker ul { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mountain-picker li + li { border-top: 1px solid #ffffff1a; }
+.mountain-result {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 9px;
+  padding: 9px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mountain-result strong { font-size: 15px; font-weight: 600; letter-spacing: .06em; }
+.mountain-result svg { display: inline; margin-left: 6px; }
+.mountain-height { margin-left: 9px; white-space: nowrap; }
+.mountain-result small { display: block; color: var(--haze); font-size: 11px; }
+.mountain-result > small { margin-left: auto; white-space: nowrap; }
+.mountain-empty { text-align: center; color: var(--haze); line-height: 1.9; padding: 35px 0; font-size: 13px; }
+.mountain-pages { border-top: 1px solid var(--line); font-size: 12px; }
+.mountain-pages span { min-width: 120px; text-align: center; }
+.mountain-pages button:disabled { opacity: .4; cursor: default; }
+.mountain-picker a { text-decoration: underline; font-size: 11px; color: var(--haze); align-self: center; }
+
+@media (hover: hover) {
+  .mountain-trigger:hover, .mountain-filters button:hover { color: var(--light); }
+  .mountain-picker button:is(.mountain-result, .mountain-icon):enabled:hover { background: var(--frost); }
+}
+@media (max-width: 660px) {
+  .peak-ui .mountain-picker { --inset: var(--top); }
+  .mountain-trigger svg { width: 15px; }
+}
+@media (max-width: 360px) {
+  .peak-heading .mountain-trigger { gap: 3px; letter-spacing: .04em; }
+  .peak-ui .peak-heading .ridge { width: 30px; margin-right: 6px; }
+  .peak-ui .peak-heading .altitude { margin-right: 6px; }
+  .peak-ui .peak-heading time { margin-left: 36px; }
+  .mountain-filters { gap: 12px; }
+  .mountain-result { padding-inline: 5px; }
+}

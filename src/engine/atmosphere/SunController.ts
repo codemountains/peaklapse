@@ -1,14 +1,14 @@
 import { getPosition, getTimes } from 'suncalc'
 import { DirectionalLight, HemisphereLight, MathUtils, Vector3, Color, type Scene } from 'three/webgpu'
 import { uniform } from 'three/tsl'
-import { yari } from '../../utils/geo'
+import { type Origin, yari } from '../../utils/geo'
 
 export function jstTime(date: string, minutes: number) {
   return new Date(Date.parse(date + 'T00:00:00+09:00') + 60_000 * minutes)
 }
 
-export function daylightHours(date: string) {
-  const events = getTimes(jstTime(date, 720), yari.lat, yari.lon, 0, 540)
+export function daylightHours(date: string, origin = yari) {
+  const events = getTimes(jstTime(date, 720), origin.lat, origin.lon, 0, 540)
   const minute = (d: Date | null) =>
     d
       ? (d.getUTCHours() * 60 + d.getUTCMinutes() + 540 + Math.round(d.getUTCSeconds() / 60)) % 1440
@@ -16,8 +16,8 @@ export function daylightHours(date: string) {
   return { sunrise: minute(events.sunrise), sunset: minute(events.sunset) }
 }
 
-export function sunPosition(date: string, minutes: number) {
-  const { altitude, azimuth } = getPosition(jstTime(date, minutes), yari.lat, yari.lon)
+export function sunPosition(date: string, minutes: number, origin = yari) {
+  const { altitude, azimuth } = getPosition(jstTime(date, minutes), origin.lat, origin.lon)
   const az = MathUtils.degToRad(azimuth),
     alt = MathUtils.degToRad(altitude)
   return new Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt))
@@ -38,8 +38,10 @@ export class SunController {
   readonly direct = uniform(1)
   private prevTime = ''
   private prevShadow = false
+  private readonly origin: Origin
 
-  constructor(scene: Scene, size: number) {
+  constructor(scene: Scene, size: number, origin = yari) {
+    this.origin = origin
     const { sun, ambient } = this
     Object.assign(sun.shadow.camera, {
       left: -10500,
@@ -67,7 +69,7 @@ export class SunController {
       Math.hypot(sun.target.position.x - position.x, sun.target.position.z - position.z) > 2800
     if (moved) sun.target.position.set(position.x, 2300, position.z)
     if (this.prevTime !== key) {
-      const dir = this.direction.value.copy(sunPosition(date, minutes))
+      const dir = this.direction.value.copy(sunPosition(date, minutes, this.origin))
       const day = (this.day.value = 0.065 + 0.935 * MathUtils.smoothstep(dir.y, -0.135, 0.08))
       const direct = (this.direct.value = MathUtils.smoothstep(dir.y, -0.01, 0.047))
       const warmth = (this.warmth.value =
