@@ -1,0 +1,10 @@
+@import "tailwindcss" source("../");
+html, body, #root, .landscape, .landscape canvas { width:100%;height:100%;margin:0;overflow:hidden }
+body { background:#151f2d; overscroll-behavior:none }
+.landscape { position:fixed; inset:0; }
+.landscape canvas { display:block; cursor:grab; touch-action:none }
+.landscape canvas:active { cursor:grabbing }
+.summits {position:absolute; inset:0; pointer-events:none; user-select:none}
+.summits span {position:absolute; left:0;top:0;padding:4px 9px; border-radius:6px;
+  color:white; font:500 12px/1.4 system-ui; background:rgb(14 24 37 / 65%); white-space:nowrap}
+.summits span::after {content:""; width:1px;height:14px;background:white;position:absolute;left:50%;top:100%}

@@ -1,0 +1,13 @@
+node_modules/
+.pnpm-store/
+.venv/
+__pycache__/
+*.pyc
+.cache/
+dist/
+test-results/
+playwright-report/
+.DS_Store
+.env*
+output/playwright/tmp/
+output/*.zip

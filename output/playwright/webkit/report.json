@@ -1,0 +1,114 @@
+{
+  "browser": "Playwright WebKit 27.2",
+  "platform": "darwin",
+  "arch": "arm64",
+  "capturedAt": "2026-12-23T13:04:20.704Z",
+  "note": "ヘッドレス環境の表示確認。モバイルは画面寸法とタッチ操作のエミュレーションです。計測値は実機の性能を示しません。",
+  "scenes": [
+    {
+      "name": "desktop",
+      "viewport": {
+        "width": 1140,
+        "height": 760
+      },
+      "isMobile": false,
+      "hasTouch": false,
+      "deviceScaleFactor": 1,
+      "errors": [],
+      "warnings": [],
+      "canvas": {
+        "width": 1140,
+        "height": 760,
+        "backend": "WebGPU",
+        "tiles": 156,
+        "pending": 0
+      },
+      "metrics": {
+        "バックエンド": "WebGPU",
+        "FPS": "100",
+        "フレーム時間": "10 ms",
+        "CPU 時間": "0.72 ms",
+        "GPU 時間": "8.35 ms",
+        "描画コール": "93",
+        "三角形": "3,075,074",
+        "読み込み済み地形タイル": "156",
+        "テクスチャ": "135",
+        "GPU メモリ（推定）": "278.7 MB",
+        "レイマーチ回数": "64",
+        "ライトマーチ回数": "6",
+        "雲の描画解像度": "912 × 608"
+      },
+      "landscapeChanged": true
+    },
+    {
+      "name": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "isMobile": true,
+      "hasTouch": true,
+      "deviceScaleFactor": 2,
+      "errors": [],
+      "warnings": [],
+      "canvas": {
+        "width": 624,
+        "height": 1350,
+        "backend": "WebGPU",
+        "tiles": 132,
+        "pending": 0
+      },
+      "metrics": {
+        "バックエンド": "WebGPU",
+        "FPS": "99.8",
+        "フレーム時間": "10.02 ms",
+        "CPU 時間": "0.88 ms",
+        "GPU 時間": "3.34 ms",
+        "描画コール": "51",
+        "三角形": "1,655,810",
+        "読み込み済み地形タイル": "132",
+        "テクスチャ": "87",
+        "GPU メモリ（推定）": "143.6 MB",
+        "レイマーチ回数": "32",
+        "ライトマーチ回数": "4",
+        "雲の描画解像度": "312 × 675"
+      },
+      "landscapeChanged": true
+    },
+    {
+      "name": "webgl2",
+      "viewport": {
+        "width": 960,
+        "height": 640
+      },
+      "isMobile": false,
+      "hasTouch": false,
+      "deviceScaleFactor": 1,
+      "errors": [],
+      "warnings": [],
+      "canvas": {
+        "width": 960,
+        "height": 640,
+        "backend": "WebGL2",
+        "tiles": 88,
+        "pending": 0
+      },
+      "metrics": {
+        "バックエンド": "WebGL2",
+        "FPS": "100",
+        "フレーム時間": "10 ms",
+        "CPU 時間": "1 ms",
+        "GPU 時間": "取得不可",
+        "描画コール": "47",
+        "三角形": "1,520,642",
+        "読み込み済み地形タイル": "88",
+        "テクスチャ": "72",
+        "GPU メモリ（推定）": "110.9 MB",
+        "レイマーチ回数": "32",
+        "ライトマーチ回数": "4",
+        "雲の描画解像度": "480 × 320"
+      },
+      "landscapeChanged": true
+    }
+  ]
+}
