@@ -38,8 +38,19 @@ export function pointParameter(area: MountainArea, point: SelectedPoint) {
   return uniquePeak(area, point.name)?.id === point.id ? point.name : point.id
 }
 
-export function createShareUrl(href: string, state: ShareState) {
+// Rebuild the query from known application state. Authentication redirects
+// and arbitrary fragments must never be carried into a copied link.
+export function shareBaseUrl(href: string) {
   const url = new URL(href)
+  url.search = url.searchParams.get('backend') === 'webgl2' ? '?backend=webgl2' : ''
+  url.hash = ''
+  url.username = ''
+  url.password = ''
+  return url
+}
+
+export function createShareUrl(href: string, state: ShareState) {
+  const url = shareBaseUrl(href)
   const params = url.searchParams
   const { area, forecast, point, view } = state
   const time = forecast.startMs + Math.round(forecast.index * 60) * 60_000
@@ -61,7 +72,7 @@ export function createShareUrl(href: string, state: ShareState) {
       distance.toFixed(3),
     ]
     params.set('camera', rounded.join(','))
-  } else params.delete('camera')
+  }
   return url.href
 }
 

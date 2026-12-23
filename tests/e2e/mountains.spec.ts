@@ -79,7 +79,7 @@ test('別名で検索してお気に入りから再訪し、山域固有の視�
   await page.getByRole('searchbox').fill('えちぜんだけ')
   await page.getByRole('searchbox').press('Enter')
   await expect(page.locator('.time-values strong')).toHaveText('愛鷹山（越前岳）')
-  await expect(page.locator('#comparison tfoot time')).toHaveCount(3)
+  await expect(page.getByRole('row', { name: /取得 JST/ }).locator('time')).toHaveCount(3)
   await expect(page.locator('.point-info')).toContainText('35.2381°N 138.7940°E')
   await expect(page.locator('.summit-reading')).toContainText('富士山山頂')
   expect(manifests).toHaveLength(3)

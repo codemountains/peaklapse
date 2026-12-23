@@ -4,7 +4,7 @@ import './app/style.css'
 import { Overlay } from './components/Overlay'
 import { Engine } from './engine/Engine'
 import { useSimulation } from './stores/simulation'
-import { pointParameter } from './stores/share'
+import { pointParameter, shareBaseUrl } from './stores/share'
 
 function Landscape() {
   const host = useRef<HTMLDivElement>(null)
@@ -15,9 +15,8 @@ function Landscape() {
     return useSimulation.subscribe((state, previous) => {
       if (state.cameraCommand === previous.cameraCommand || state.cameraCommand?.action !== 'peak')
         return
-      const url = new URL(location.href)
+      const url = shareBaseUrl(location.href)
       const { area, point, forecast } = state
-      for (const key of ['camera', 'view', 'time']) url.searchParams.delete(key)
       url.searchParams.set('area', area.id)
       url.searchParams.set('origin', area.peaks[0].id)
       url.searchParams.set('point', pointParameter(area, point))

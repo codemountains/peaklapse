@@ -9,7 +9,6 @@ import {
   ForecastLoader,
   HOUR,
   LAST_HOUR,
-  MAX_AGE_MS,
   modelIds,
   type ForecastWindow,
 } from './forecast'
@@ -95,10 +94,9 @@ export function stopForecast() {
 }
 
 function cached(model: ForecastModel) {
+  // All sources are cleared together on an area or forecast-hour change.
   const series = useSimulation.getState().sources[model]
-  return series && typeof series !== 'string' && Date.now() - series.fetchedAt < MAX_AGE_MS
-    ? series
-    : null
+  return typeof series === 'object' ? series : null
 }
 
 // Preserve the selected instant as the window rolls across an hour boundary.
@@ -117,6 +115,14 @@ function requestModel(model: ForecastModel, force = false) {
     useSimulation.setState({ sources: { ...sources, [model]: undefined } })
   }
   return loader.fetch(model, forecast.startMs, area.peaks[0], force, (result) => {
+    // A request can finish just after the hour, before the UI timer fires.
+    if (currentHour() !== forecast.startMs) {
+      if (typeof document === 'undefined' || !document.hidden) {
+        const state = useSimulation.getState()
+        void state.loadForecast(state.forecast.model)
+      }
+      return
+    }
     useSimulation.setState(({ forecast, sources }) => {
       const next = { sources: { ...sources, [model]: result } }
       if (forecast.model !== model) return next
@@ -184,7 +190,8 @@ export const useSimulation = create<SimulationState>((set, get) => ({
   setPoint: (point) => set({ point, picking: false, notice: '' }),
   setComparing: (comparing) => {
     set({ comparing, picking: false })
-    const { forecast } = get()
+    const { forecast, loadForecast } = get()
+    if (currentHour() !== forecast.startMs) return void loadForecast(forecast.model)
     if (!comparing) return loader.cancel(forecast.model)
     requestComparisons(forecast.model)
   },
@@ -240,8 +247,10 @@ export const useSimulation = create<SimulationState>((set, get) => ({
     const {
       mock,
       forecast: { model, startMs, series },
+      loadForecast,
     } = get()
     if (mock || !series || !Number.isFinite(value)) return
+    if (currentHour() !== startMs) return void loadForecast(model)
     const index = Math.max(0, Math.min(LAST_HOUR, value))
     const frame = forecastFrame(model, startMs, index, series)
     set({ ...frame, playing: play && frame.forecast.index < LAST_HOUR && frame.forecast.field !== null })

@@ -25,6 +25,29 @@ it('v0.5の槍ヶ岳で共有した山頂視点と地形地点を新しい原点
   expect(wrong.notice).toContain('原点')
 })
 
+it('共有リンクに認証リダイレクト由来のパラメーターやフラグメントを残さない', () => {
+  const url = new URL(
+    createShareUrl(base + '&code=example&state=opaque#token', {
+      area: defaultArea,
+      forecast,
+      point: defaultArea.peaks[0],
+      view: 0,
+      getCameraPose: () => null,
+    }),
+  )
+  expect(url.hash).toBe('')
+  expect([...url.searchParams.keys()]).toEqual([
+    'backend',
+    'area',
+    'origin',
+    'time',
+    'model',
+    'view',
+    'point',
+  ])
+  expect(url.pathname).toBe('/peaklapse/')
+})
+
 it('共有時の日時・モデル・山頂・カメラを、1時間後に開いても復元する', () => {
   const pose = cameraPreset('hotaka', false)
   const point = defaultArea.peaks.find((peak) => peak.name === '奥穂高岳')!

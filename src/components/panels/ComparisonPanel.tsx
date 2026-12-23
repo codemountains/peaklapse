@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronUp, ChevronDown, MapPin, RefreshCw } from 'lucide-react'
 import { useSimulation } from '../../stores/simulation'
-import { forecastFrame, HOUR, MAX_AGE_MS, modelIds, models } from '../../stores/forecast'
+import { forecastFrame, HOUR, modelIds, models } from '../../stores/forecast'
 import { worldToGeo } from '../../utils/geo'
 import { pointWeather, type PointWeather } from '../../weather/point'
 import { pointParameter, type SelectedPoint } from '../../stores/share'
@@ -43,11 +43,6 @@ function useColumns() {
   const forecast = useSimulation((s) => s.forecast)
   const sources = useSimulation((s) => s.sources)
   const point = useSimulation((s) => s.point)
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
   return useMemo(
     () =>
       modelIds.map((model) => {
@@ -61,15 +56,16 @@ function useColumns() {
             ? forecastFrame(model, forecast.startMs, forecast.index, series).forecast.field
             : null
         const status = series ? pointStatus(series, field, point) : error ? '取得失敗' : '取得中'
-        const stale = series && now - series.fetchedAt >= MAX_AGE_MS
-        return { model, active, status, series, stale, value: pointWeather(field, point) }
+        return { model, active, status, series, error, value: pointWeather(field, point) }
       }),
-    [forecast, sources, point, now],
+    [forecast, sources, point],
   )
 }
 
 function ComparisonTable() {
   const columns = useColumns()
+  const errors = new Set(columns.map(({ error }) => error).filter(Boolean))
+  const nextHour = useSimulation((s) => s.forecast.startMs + HOUR)
   const select = (model: ForecastModel) => void useSimulation.getState().loadForecast(model)
   return (
     <table aria-label="地点別の予報モデル比較">
@@ -112,7 +108,7 @@ function ComparisonTable() {
       <tfoot>
         <tr>
           <th scope="row">取得 JST</th>
-          {columns.map(({ model, active, status, series, stale }) => (
+          {columns.map(({ model, active, status, series, error }) => (
             <td key={model} data-active={active}>
               {series && (
                 <time
@@ -122,11 +118,21 @@ function ComparisonTable() {
                   {jstStamp(series.fetchedAt).slice(-5)}
                 </time>
               )}
-              {stale && <strong>15分経過</strong>}
-              {status && <strong>{status}</strong>}
+              {status && <strong title={error ?? undefined}>{status}</strong>}
             </td>
           ))}
         </tr>
+        <tr>
+          <td colSpan={columns.length + 1}>
+            次回切り替え <time dateTime={new Date(nextHour).toISOString()}>{jstStamp(nextHour)}</time>{' '}
+            JST
+          </td>
+        </tr>
+        {[...errors].map((error) => (
+          <tr key={error}>
+            <td colSpan={columns.length + 1}>{error}</td>
+          </tr>
+        ))}
       </tfoot>
     </table>
   )
@@ -181,11 +187,11 @@ export function ComparisonPanel({ close }: { close: () => void }) {
         <button
           className="update-models flex items-center"
           type="button"
-          aria-label="全モデルを更新"
+          aria-label="全モデルを再確認"
           onClick={() => void useSimulation.getState().loadForecast(model, true)}
         >
           <RefreshCw size={14} />
-          更新
+          再確認
         </button>
         <button
           type="button"

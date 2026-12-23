@@ -1,9 +1,10 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
+import { cloudflare } from '@cloudflare/vite-plugin'
 
-export default defineConfig({
-  plugins: [react(), tailwind()],
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), tailwind(), mode === 'staging' && cloudflare()],
   server: { watch: { ignored: ['**/.cache/**', '**/.venv/**', '**/.pnpm-store/**', '**/output/**'] } },
   test: { include: ['tests/**/*.test.ts', 'src/**/*.test.ts'] },
   build: {
@@ -20,4 +21,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

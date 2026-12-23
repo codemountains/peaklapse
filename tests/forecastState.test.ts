@@ -47,6 +47,15 @@ describe('同じ地点・時刻でのモデル比較', () => {
   const modelOf = (input: RequestInfo | URL) =>
     new URL(String(input)).searchParams.get('models') as keyof typeof data
 
+  function currentResponse(input: RequestInfo | URL) {
+    const row = structuredClone(data[modelOf(input)])
+    const hour = Math.floor(Date.now() / 3_600_000)
+    row.hourly.time = row.hourly.time.map((_, i) =>
+      new Date((hour + i) * 3_600_000).toISOString().slice(0, 16),
+    )
+    return Response.json(row)
+  }
+
   async function loadWithDelayedComparisons() {
     const pending = new Map<string, { signal: AbortSignal; finish(response: Response): void }>()
     request
@@ -188,14 +197,7 @@ describe('同じ地点・時刻でのモデル比較', () => {
 
   it('再表示では取得済みの3モデルを使い、明示更新と正時の繰り上げでは全件入れ替える', async () => {
     vi.setSystemTime(start + 58 * 60_000)
-    request.mockImplementation(async (input) => {
-      const row = structuredClone(data[modelOf(input)])
-      const hour = Math.floor(Date.now() / 3_600_000)
-      row.hourly.time = row.hourly.time.map((_, i) =>
-        new Date((hour + i) * 3_600_000).toISOString().slice(0, 16),
-      )
-      return Response.json(row)
-    })
+    request.mockImplementation(async (input) => currentResponse(input))
     await state().loadForecast('jma_msm')
     state().selectHour(2.5)
     state().setComparing(true)
@@ -218,6 +220,47 @@ describe('同じ地点・時刻でのモデル比較', () => {
       expect(state().forecast.sample?.validAt).toBe('2026-12-23T15:30:00.000Z')
     }
     expect(request).toHaveBeenCalledTimes(9)
+  })
+
+  it('正時の直後に比較表を開くと新しい期間だけを取得し、失敗したモデルの気象表示を止める', async () => {
+    request.mockResolvedValueOnce(Response.json(msm))
+    await state().loadForecast('jma_msm')
+    state().selectHour(2.5)
+    vi.setSystemTime(start + 3_600_000)
+    request.mockImplementation(async (input) =>
+      modelOf(input) === 'jma_msm' ? new Response(null, { status: 503 }) : currentResponse(input),
+    )
+    state().setComparing(true)
+    expect(state().forecast).toMatchObject({ startMs: Date.now(), field: null, index: 1.5 })
+    await vi.advanceTimersByTimeAsync(0)
+    for (const [input] of request.mock.calls.slice(1)) {
+      expect(new URL(String(input)).searchParams.get('start_hour')).toBe('2026-12-23T14:00')
+    }
+    expect(state().forecast).toMatchObject({ field: null, error: expect.any(String) })
+    expect(state().sources.ecmwf_ifs).toMatchObject({ model: 'ecmwf_ifs' })
+    await state().loadForecast('gfs')
+    expect(state().forecast.sample?.validAt).toBe('2026-12-23T15:30:00.000Z')
+    expect(request).toHaveBeenCalledTimes(4)
+  })
+
+  it('正時をまたいで届いた応答を表示せず、新しい期間に切り替える', async () => {
+    vi.setSystemTime(start + 3_599_000)
+    let finish!: (response: Response) => void
+    request
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    const pending = state().loadForecast('jma_msm')
+    vi.setSystemTime(start + 3_600_000)
+    finish(Response.json(msm))
+    await pending
+    await vi.advanceTimersByTimeAsync(0)
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(state().forecast).toMatchObject({
+      startMs: Date.now(),
+      series: null,
+      field: null,
+      error: expect.any(String),
+    })
   })
 })
 
@@ -254,15 +297,16 @@ describe('モデルと予報対象時刻の切り替え', () => {
     expect(state()).toMatchObject({ date: '2026-12-24', minutes: 21 * 60, playing: false })
   })
 
-  it('15分経過または明示更新で再取得し、正時を越えても対象日時を保つ', async () => {
+  it('端末では次の正時まで予報を再利用し、明示時は再確認、正時を越えても対象日時を保つ', async () => {
     request.mockImplementation(() => Promise.resolve(Response.json(msm)))
     await state().loadForecast('jma_msm')
     state().selectHour(8)
-    vi.setSystemTime(start + 15 * 60_000)
+    vi.setSystemTime(start + 59 * 60_000)
     await state().loadForecast('jma_msm')
-    expect(state().forecast.series?.fetchedAt).toBe(Date.now())
+    expect(state().forecast.series?.fetchedAt).toBe(start)
+    expect(request).toHaveBeenCalledTimes(1)
     await state().loadForecast('jma_msm', true)
-    expect(request).toHaveBeenCalledTimes(3)
+    expect(request).toHaveBeenCalledTimes(2)
     vi.setSystemTime(start + 3_600_000)
     const next = structuredClone(msm)
     next.hourly.time = next.hourly.time.map((_, i) =>
@@ -303,6 +347,16 @@ describe('モデルと予報対象時刻の切り替え', () => {
     await state().loadForecast('gfs')
     expect(state()).toMatchObject({ mock: false, date: '2026-12-23', minutes: 22 * 60 })
     expect(state().forecast.series?.model).toBe('gfs')
+  })
+
+  it('利用上限は明示し、通信エラーの詳細を画面に出さない', async () => {
+    request
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockRejectedValueOnce(new Error('network error for https://example.org/private'))
+    await state().loadForecast('jma_msm')
+    expect(state().forecast.error).toContain('利用上限')
+    await state().loadForecast('jma_msm', true)
+    expect(state().forecast.error).toBe('予報を取得できませんでした')
   })
 
   it('応答が15秒を超えたら中断を通知し、再取得できる', async () => {

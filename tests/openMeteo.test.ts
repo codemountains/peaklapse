@@ -197,3 +197,48 @@ describe('槍ヶ岳の Open-Meteo 予報', () => {
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
 })
+
+describe('ステージングでの予報取得', () => {
+  const staging = new OpenMeteoWeatherProvider(true)
+
+  it('同じホストの API を使い、キャッシュが保持する取得時刻を各格子に引き継ぐ', async () => {
+    const fetchedAt = start + 60_000
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(start + 40 * 60_000)
+      const request = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json([msm, { ...msm, longitude: 137.75 }], {
+          headers: { 'X-Forecast-Fetched-At': String(fetchedAt) },
+        }),
+      )
+      vi.stubGlobal('fetch', request)
+      const result = await staging.load('jma_msm', start, signal)
+      expect(request.mock.calls[0][0]).toBe('/api/forecast?area=yari&model=jma_msm')
+      expect(result.fetchedAt).toBe(fetchedAt)
+      expect(result.cells.map((cell) => cell.fetchedAt)).toEqual([fetchedAt, fetchedAt])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('古いキャッシュを現在の予報として扱わない', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json(msm, {
+          headers: { 'X-Forecast-Fetched-At': String(start - 1) },
+        }),
+      ),
+    )
+    await expect(staging.load('jma_msm', start, signal)).rejects.toThrow('対象期間')
+  })
+
+  it.each([
+    [403, '認証'],
+    [429, '利用上限'],
+  ] as const)('HTTP %s で再確認方法を伝える', async (status, message) => {
+    const request = serve({}, status)
+    await expect(staging.load('gfs', start, signal)).rejects.toThrow(message)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+})

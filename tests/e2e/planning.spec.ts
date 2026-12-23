@@ -53,6 +53,8 @@ test('日時を指定し、同じ地点の比較列とグラフの値、3Dの描
   const table = page.locator('#comparison table')
   const temperatures = table.locator('tbody tr:first-child td')
   await expect(temperatures).toHaveText(['-5.4', '-5.2', '-5.6'])
+  await expect(table.locator('tfoot tr:first-child time')).toHaveText(['22:00', '22:00', '22:00'])
+  await expect(table.locator('tfoot')).toContainText('次回切り替え 12/23 23:00 JST')
   await expect(table.locator('tfoot')).toContainText('一部欠損')
   await point.selectOption('笠ヶ岳')
   await expect(temperatures.first()).toHaveText('-4.5')
@@ -119,6 +121,32 @@ test('日時を指定し、同じ地点の比較列とグラフの値、3Dの描
   expect(requests.sort()).toEqual(Object.keys(fixtures).sort())
 })
 
+test('比較中に正時をまたいで復帰すると、選択中の日時を保って3モデルを入れ替える', async ({ page }) => {
+  await open(page)
+  await button(page, '地点・モデル比較').click()
+  const times = page.locator('#comparison tfoot tr:first-child time')
+  await expect(times).toHaveText(['22:00', '22:00', '22:00'])
+  await slider(page).fill('3')
+  const next = Date.parse(msm.hourly.time[1] + 'Z')
+  const requests: string[] = []
+  await page.route('https://api.open-meteo.com/v1/forecast*', (route) => {
+    const id = new URL(route.request().url()).searchParams.get('models') as keyof typeof fixtures
+    requests.push(id)
+    const row = structuredClone(fixtures[id])
+    row.hourly.time = row.hourly.time.map((_, i) =>
+      new Date(next + i * 3_600_000).toISOString().slice(0, 16),
+    )
+    return route.fulfill({ json: row })
+  })
+  await page.clock.setFixedTime(new Date(next + 3 * 60_000))
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(times).toHaveText(['23:03', '23:03', '23:03'])
+  await expect(page.locator('#comparison tfoot')).toContainText('次回切り替え 12/24 00:00 JST')
+  await expect(slider(page)).toHaveValue('2')
+  await expect(slider(page)).toHaveAttribute('aria-valuetext', '12/24 01:00 JST')
+  expect(requests.sort()).toEqual(Object.keys(fixtures).sort())
+})
+
 test('移動後のカメラ・予報地点と日時を共有し、コピーしたリンクから復元する', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
@@ -182,8 +210,10 @@ test.describe('スマートフォン', () => {
     await tap('地点・モデル比較')
     const panel = page.locator('#comparison')
     await expect(panel).toContainText('取得失敗')
-    await tap('全モデルを更新')
-    await expect(panel.locator('tfoot time')).toHaveCount(3)
+    await expect(panel).toContainText('予報を取得できませんでした')
+    await tap('全モデルを再確認')
+    await expect(panel.locator('tfoot tr:first-child time')).toHaveCount(3)
+    await expect(panel).not.toContainText('取得失敗')
     await tap('地形から選ぶ')
     await page.touchscreen.tap(180, 445)
     await expect(panel.getByRole('combobox')).toHaveValue('選択地点')

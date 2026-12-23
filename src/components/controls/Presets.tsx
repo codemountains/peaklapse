@@ -90,7 +90,7 @@ export function Presets({ active, onOpen }: Props) {
             className="refresh"
             onClick={() => select(() => void useSimulation.getState().loadForecast(model, true))}
           >
-            <RefreshCw size={15} /> 最新の予報を取得
+            <RefreshCw size={15} /> 予報を再確認
           </button>
         </section>
       )}

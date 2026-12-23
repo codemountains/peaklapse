@@ -90,7 +90,7 @@ z = k (asinh(tan(φ₀)) − asinh(tan(φ)))
 
 [ForecastLoader](src/stores/forecast.ts) はモデルごとに進行中のリクエストを1件だけ持ち、15秒で打ち切ります。通常のモデル変更時は他のリクエストを中断します。比較を開くと残りのモデルを並行取得し、取得中のモデルを選んだ場合は同じ Promise を待ちます。比較を閉じると表示中のモデル以外の未完了リクエストを中断します。
 
-[ストア](src/stores/simulation.ts) の `sources` は同じ24時間の各モデルの成功応答またはエラーを保持します。15分未満の成功応答は再利用できます。期間が変わると全件破棄し、明示的な更新時はキャッシュを使いません。中断済みの応答は破棄し、選択中のモデルの応答だけで描画用の `forecast` を更新します。比較表はその列に描画中の `field` を使用し、残りの列を同じ `index` で計算します。
+[ストア](src/stores/simulation.ts) の `sources` は同じ24時間の各モデルの成功応答またはエラーを保持します。正時をまたいだ場合や山域が変わった場合は破棄します。明示的な再確認では端末のキャッシュを使わずに問い合わせます。中断済みの応答は破棄し、選択中のモデルの応答だけで描画用の `forecast` を更新します。比較表はその列に描画中の `field` を使用し、残りの列を同じ `index` で計算します。
 
 [時計](src/components/clock.ts) は表示中に毎分、またタブ復帰時に現在の正時を調べます。時刻が進んでいれば [ストア](src/stores/simulation.ts) が24件の対象期間を更新し、選択していた日時が期間内なら維持します。モデル切り替えでも同じ処理を使い、カメラは動かしません。画面上の日時と太陽位置には対象時刻を JST に変換して使います。「取得」は端末が応答を受け取った日時で、モデルの計算開始日時とは異なります。
 
@@ -139,7 +139,13 @@ z = k (asinh(tan(φ₀)) − asinh(tan(φ)))
 
 ## 配信と次の改善
 
-Vite の `dist/` を静的サイトとして配信できます。将来は HTML・JS・CSS を Workers Static Assets、`public/assets/` の terrain・imagery・noise を R2 に分離できます。ビルド時に `VITE_ASSET_BASE` をこれらの親 URL（末尾のスラッシュなし）に設定し、別オリジンでは CORS、タイルには世代別パス、manifest には再検証を設定します。今回は外部配信やクラウドリソースの作成をしていません。
+ローカルの Vite と `pnpm build` の静的配信ではブラウザが直接 Open-Meteo に接続します。[ステージング](STAGING.md)ではアプリと地形を Workers Static Assets で配信し、[Worker](worker/index.ts) が `GET /api/forecast?area=yari&model=jma_msm` のように指定された山域・モデルを検証します。格子、気象変数、24時間の対象期間と応答検証は[共通の処理](src/weather/forecastApi.ts)を使用します。Cloudflare Access で静的ファイルを含むホスト全体を保護します。
+
+`ForecastCache` は山域・モデル別の Durable Object です。UTC の開始正時が一致する検証済みの応答を再利用し、同時要求をまとめます。取得時刻は `X-Forecast-Fetched-At` に Unix ミリ秒で返し、HTTP キャッシュには残しません。ブラウザは時刻がずれた応答を採用しません。取得できなかったモデルだけを停止します。
+
+`ForecastBudget` は新規取得と再試行の直前に、[Open-Meteo の計算式](https://github.com/open-meteo/open-meteo/blob/f374d1302d28d4c2a34b074fd7caa8d96e8cb75c/Sources/App/Helper/Writer/ForecastApiResult.swift#L259-L278)を参考に推定コール数を 0.1 単位で加算します。JMA MSM は 25 地点 × 33 変数で 82.5、GFS は 9 地点 × 33 変数で 29.7、IFS は 9 地点 × 27 変数で 24.3 です。ステージング全体で UTC の分・時・日ごとに 550・4,500・8,000 を上限とし、超過すると 429 を返します。キャッシュ済みの応答は利用できます。ローカルの直接通信はこの集計に入りません。
+
+無料 API を既定とし、将来の契約後に Worker の Secret `OPEN_METEO_API_KEY` を設定すると契約者向け接続先に切り替わります。キーはブラウザに渡しません。`POST /api/events` は描画失敗、GPU フォールバック、期限切れの固定イベントだけを Workers Logs に記録します。
 
 1. iPhone 16 Safari の実機で連続飛行時の発熱、メモリ圧迫、端末回転、バックグラウンド復帰を確認し、画質予算を詰める。
 2. タイルの配信単位、メッシュ圧縮、Worker でのデコード、GPU 圧縮テクスチャを比較して初期転送と CPU 負荷を削減する。

@@ -1,10 +1,21 @@
-# 山のデータ、地形・写真の出典と再生成
+# 予報・山・地形の利用条件とデータの再生成
+
+## 予報の利用と提供
+
+v0.7 は本人による非商用の動作検証を想定しています。以下は 2026年12月24日（JST）に確認した内容です。公開範囲や利用目的を変える前に再確認してください。
+
+- **API の利用**　[Open-Meteo の利用規約](https://open-meteo.com/en/terms)では無料 API は非商用目的に限られます。広告・有料購読を伴うアプリ、製品の販促、営利企業での非公開研究は商用利用の例です。該当する場合は利用前に[契約と接続先](https://open-meteo.com/en/pricing)を変更し、認証情報はサーバーで管理します。
+- **利用量**　無料 API は 1 分 600、1 時間 5,000、1 日 10,000 コール未満で、[料金表](https://open-meteo.com/en/pricing)には月間 300,000 コールの上限もあります。地点数や変数数により 1 回の通信が複数コール分になります。ステージングの推定 8,000 コール／日は独自の予算です。ほかの利用や短時間の集中でも制限を受ける可能性があります。
+- **データの再利用**　[Open-Meteo のデータ](https://open-meteo.com/en/licence)は [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja) で、商用を含めて加工・再配布できます。予報の近くに [Open-Meteo](https://open-meteo.com/) へのリンクを置き、気象庁 MSM・NOAA GFS・ECMWF IFS の出典、ライセンス、Peaklapse による補間と描画上の推定を表示します。[ECMWF の表示条件](https://apps.ecmwf.int/datasets/licences/general/)も含めて[同梱の出典](public/THIRD_PARTY_NOTICES.txt)を保持します。画像を公開する場合も該当する出典と加工表示を添えます。
+- **日本国内での他者への提供**　[気象庁の予報業務許可に関する FAQ](https://www.jma.go.jp/jma/kishou/minkan/q_a_m.html) では、格子点値を山など特定地点の予報として表示する場合や、空間・高度・時刻の補間などで新しい予想値を算出して継続的に提供する場合は、無料でも許可が必要とされています。Peaklapse は選択地点の値を補間するため、他者に提供する前に処理内容と表示方法を気象庁に確認し、必要な許可を取得してください。確認結果は[リリース判定](VALIDATION.md)に記録します。
+
+## 地形・写真の出典
 
 Peaklapse は国土地理院の[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)のうち、標高タイル（基盤地図情報数値標高モデル）と写真（全国最新写真〈シームレス〉、全国ランドサットモザイク画像）を加工して作成しています。標高は海抜メートルです。雲、空、照明、時刻変化はアプリによる表現です。
 
 遠景のデータソースは Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）です。
 
-## 公開・再配布の際に
+### 公開・再配布の際に
 
 - [地理院タイル一覧](https://maps.gsi.go.jp/development/ichiran.html)の区分2に「写真」と「標高タイル（基盤地図情報数値標高モデル）」があります。いずれも出典を明示して利用できる区分です。画面には地理院タイル一覧へのリンクと加工表示を付け、設定にも衛星画像のクレジットを掲載しています。
 - [国土地理院コンテンツ利用規約](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)と[公共データ利用規約 第1.0版](https://www.digital.go.jp/resources/open_data/public_data_license_v1.0)に基づき、適用対象のコンテンツは複製、加工、公衆送信、商用利用ができます。再配布時には提供元、URL、加工の事実と主体、衛星画像のクレジットを引き継いでください。加工後の地図・レンダリングを国土地理院の公式成果と誤認させる表示は避けてください。
@@ -13,7 +24,9 @@ Peaklapse は国土地理院の[地理院タイル](https://maps.gsi.go.jp/devel
 
 ## 山のデータを更新する
 
-検索用の山名、読み、別名、ローマ字、都道府県、山域、地点種別、座標、標高と地点 ID は [MountainSet JP v2026.12.1](https://github.com/codemountains/mountainset-jp/releases/tag/v2026.12.1) の `mountains.csv` に由来します。MountainSet JP・Powdercrawl（© 2026 codemountains and contributors、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）のデータを列の抽出・変換と地域別の絞り込みで加工し、Peaklapse 独自の描画範囲と主要峰の指定を加えました。配布時は第三者の出典を含む [LICENSE.txt](public/mountainset-jp/LICENSE.txt) と加工表示を保持してください。
+検索用の山名、読み、別名、ローマ字、都道府県、山域、地点種別、座標、標高と地点 ID は [MountainSet JP v2026.12.1](https://github.com/codemountains/mountainset-jp/releases/tag/v2026.12.1) の `mountains.csv` に由来します。Peaklapse で列を抽出・変換し、山域ごとに絞り込んで描画範囲と主要峰の指定を加えました。
+
+[データの利用条件](https://github.com/codemountains/mountainset-jp/blob/v2026.12.1/data/LICENSE)により、MountainSet JP・Powdercrawl（© 2026 codemountains and contributors）の寄与部分には [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) が適用されます。第三者の資料には各提供元の条件が適用されます。配布時には両者のクレジットと加工表示、国土地理院や国土交通省などの出典を含む [LICENSE.txt](public/mountainset-jp/LICENSE.txt) を保持してください。
 
 [リリース定義](src/utils/geo/release.json) でバージョン、スキーマ、件数を、[取り込みスクリプト](scripts/mountains.py) で入力3ファイルと変換後のマスターの SHA-256 を固定します。新しいリリースへ更新するときは入力側の固定値を確認して更新し、プレビューを作ります。データを加工した際の ID・位置・標高・種別の変更を確認してから、承認した出力の SHA-256 を `MASTER_SHA256` に設定します。列はヘッダー名で選択します。欠損や重複 ID があれば反映前に停止します。
 

@@ -14,6 +14,7 @@ import { useSimulation, type Quality } from '../stores/simulation'
 import { terrainPoint } from '../stores/share'
 import { PeakLabels } from './PeakLabels'
 import { weatherAt } from '../weather/spatial'
+import { reportEvent } from '../weather/openMeteo'
 
 const { getState, setState } = useSimulation
 const noClouds = { base: 0, top: 1, coverage: 0, density: 0, windDirection: 0, windSpeed: 0 }
@@ -36,6 +37,7 @@ export class Engine {
 
   private fail = (error: unknown) => {
     if (this.lifetime.signal.aborted) return
+    reportEvent('render-error')
     const message = error instanceof Error ? error.message : String(error)
     console.error(error)
     this.dispose()
@@ -73,6 +75,7 @@ export class Engine {
           this.fail(new Error('GPU 接続が失われました。' + message))
           return
         }
+        reportEvent('gpu-fallback')
         this.dispose()
         this.replacement = new Engine(host, true)
         void this.replacement.start()

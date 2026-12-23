@@ -1,6 +1,6 @@
 {
   "name": "peaklapse",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",
@@ -12,10 +12,12 @@
     "data:prepare": "python3 scripts/data.py",
     "mountains": "python3 scripts/mountains.py",
     "build": "pnpm typecheck && vite build",
+    "build:staging": "cf build --mode staging",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p worker/tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:worker": "vitest run --config worker/vitest.config.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -29,6 +31,9 @@
     "zustand": "5.1.1"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
     "@types/node": "^24.19.5",
@@ -36,6 +41,7 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "0.188.0",
     "@vitejs/plugin-react": "6.4.0",
+    "cf": "1.3.0",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.1",

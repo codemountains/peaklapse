@@ -9,5 +9,7 @@ test-results/
 playwright-report/
 .DS_Store
 .env*
+.cloudflare/
+.dev.vars*
 output/playwright/tmp/
 output/*.zip

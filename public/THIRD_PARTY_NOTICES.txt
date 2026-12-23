@@ -9,20 +9,44 @@ Open-Meteo の API データは Creative Commons Attribution 4.0 International�
 https://open-meteo.com/en/licence
 https://creativecommons.org/licenses/by/4.0/
 
-Peaklapse は槍ヶ岳周辺の予報を格子間・高度間・時刻間で補間し、雲の層や動き、霞みを推定しています。雲の細かな配置と形はノイズで生成し、雨・雪の粒は視点付近で推定した1時間ごとの降水量・降雪量に応じて描画しています。
+Peaklapse は Open-Meteo が提供する槍ヶ岳・富士山周辺の予報を格子間・高度間・時刻間で補間し、雲の層や動き、霞みを推定しています。雲の細かな配置と形はノイズで生成し、雨・雪の粒は視点付近で推定した1時間ごとの降水量・降雪量に応じて描画しています。
 無料 API の利用は非商用に限られます。商用利用前に Open-Meteo の利用規約と契約プランを確認してください。
 https://open-meteo.com/en/terms
 https://open-meteo.com/en/pricing
+
+This service is based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF).
+https://www.ecmwf.int/
+https://apps.ecmwf.int/datasets/licences/general/
+ECMWF のデータは CC BY 4.0 で公開されています。
+https://creativecommons.org/licenses/by/4.0/
+Open-Meteo による毎時値の補間や相対湿度からの雲量推定を含む IFS データに、Peaklapse が上記の加工を加えています。ECMWF はデータの誤り、欠落、利用可能性、利用に起因する損失や損害について責任を負いません。
+
+----------------------------------------------------------------------
+
+Peaklapse | 山名・座標・標高の出典
+
+MountainSet JP v2026.12.1
+https://github.com/codemountains/mountainset-jp/releases/tag/v2026.12.1
+Powdercrawl
+https://github.com/codemountains/powdercrawl/tree/main/data/mountains
+© 2026 codemountains and contributors
+
+MountainSet JP・Powdercrawl がデータに寄与した部分は CC BY 4.0 で公開されています。
+https://creativecommons.org/licenses/by/4.0/
+Peaklapse が検索用の列を抽出・変換し、山域ごとに地点を絞り込んで主要峰と地形の描画範囲を指定しました。第三者の資料には各提供元の条件が適用されます。配布時は元の出典・加工履歴を含む同梱の mountainset-jp/LICENSE.txt も保持してください。
+https://github.com/codemountains/mountainset-jp/blob/v2026.12.1/data/LICENSE
 
 ----------------------------------------------------------------------
 
 Peaklapse | 地形・写真の出典
 
-Peaklapse は国土地理院の[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)のうち、標高タイル（基盤地図情報数値標高モデル）と写真（全国最新写真〈シームレス〉、全国ランドサットモザイク画像）を加工して作成しています。標高は海抜メートルです。雲、空、照明、時刻変化はアプリによる表現です。
+Peaklapse は国土地理院の地理院タイルのうち、標高タイル（基盤地図情報数値標高モデル）と写真（全国最新写真〈シームレス〉、全国ランドサットモザイク画像）を加工して作成しています。標高は海抜メートルです。雲、空、照明、時刻変化はアプリによる表現です。
+https://maps.gsi.go.jp/development/ichiran.html
 
-遠景のデータソースは Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）です。
+データソース：Landsat8画像（GSI,TSIC,GEO Grid/AIST）, Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）
 
 国土地理院コンテンツ利用規約 https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html
+公共データ利用規約 第1.0版 https://www.digital.go.jp/resources/open_data/public_data_license_v1.0
 
 ----------------------------------------------------------------------
 

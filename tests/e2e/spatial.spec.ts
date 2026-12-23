@@ -89,7 +89,7 @@ for (const gl of [false, true]) {
     await button('閉じる').click()
 
     await button('予報モデル JMA MSM').click()
-    await button('最新の予報を取得').click()
+    await button('予報を再確認').click()
     await expect(slider).toBeEnabled()
     await expect(slider).toHaveValue('10')
     await density()

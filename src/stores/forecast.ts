@@ -3,6 +3,7 @@ import type { CloudProfile, ForecastLayer } from '../weather/cloudLayer'
 import { cellAt, weatherField, type ForecastCell, type WeatherField } from '../weather/spatial'
 import {
   OpenMeteoWeatherProvider,
+  ForecastRequestError,
   FORECAST_HOURS,
   HOUR,
   type ForecastModel,
@@ -16,7 +17,6 @@ export const models = { jma_msm: 'JMA MSM', gfs: 'NOAA GFS', ecmwf_ifs: 'ECMWF I
   string
 >
 export const modelIds = Object.keys(models) as ForecastModel[]
-export const MAX_AGE_MS = 15 * 60_000
 export const spacingKm = { jma_msm: 11, gfs: 25, ecmwf_ifs: 25 } satisfies Record<ForecastModel, number>
 export const resolution = {
   jma_msm: `0.1° · 約${spacingKm.jma_msm} km · 3時間`,
@@ -119,10 +119,9 @@ export class ForecastLoader {
     const timeout = setTimeout(() => controller.abort(), 15_000)
     try {
       return await this.provider.load(model, startMs, controller.signal, origin)
-    } catch {
-      return controller.signal.aborted
-        ? '予報の取得がタイムアウトしました'
-        : '予報を取得できませんでした'
+    } catch (error) {
+      if (controller.signal.aborted) return '予報の取得がタイムアウトしました'
+      return error instanceof ForecastRequestError ? error.message : '予報を取得できませんでした'
     } finally {
       clearTimeout(timeout)
     }

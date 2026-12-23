@@ -136,7 +136,7 @@ export function Overlay() {
   const settings = popup === 'settings'
   return (
     <div
-      className={`peak-ui fixed inset-0 z-10 select-none pointer-events-none${mock ? '' : ' forecasting'}`}
+      className={`peak-ui fixed inset-0 z-10 select-none pointer-events-none ${mock ? '' : 'forecasting'}`}
     >
       {!hidden && !picking && (
         <Heading

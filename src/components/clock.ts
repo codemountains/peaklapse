@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { stopForecast, useSimulation } from '../stores/simulation'
-import { currentHour, japanTime } from '../stores/forecast'
+import { currentHour, HOUR, japanTime } from '../stores/forecast'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -17,20 +17,24 @@ export function jstStamp(ms: number) {
 export function useForecast() {
   useEffect(() => {
     let disposed = false
-    const refresh = (initial = false) => {
+    let timer: number | undefined
+    const refresh = () => {
+      if (disposed) return
+      window.clearTimeout(timer)
+      if (document.hidden) return
+      timer = window.setTimeout(refresh, HOUR - (Date.now() % HOUR))
       const { mock, forecast, loadForecast } = useSimulation.getState()
-      if (disposed || mock || (!initial && document.hidden)) return
-      if (initial || currentHour() !== forecast.startMs) void loadForecast(forecast.model)
+      if (!mock && (!forecast.series || currentHour() !== forecast.startMs)) {
+        void loadForecast(forecast.model)
+      }
     }
     // Avoid a second network request during StrictMode's mount probe.
-    queueMicrotask(() => refresh(true))
-    const resume = () => refresh()
-    const timer = window.setInterval(resume, 60_000)
-    document.addEventListener('visibilitychange', resume)
+    queueMicrotask(refresh)
+    document.addEventListener('visibilitychange', refresh)
     return () => {
       disposed = true
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', resume)
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
       stopForecast()
     }
   }, [])
