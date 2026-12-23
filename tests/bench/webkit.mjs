@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { webkit } from '@playwright/test'
 import { createServer } from 'vite'
+import { stubForecast, enableMockWeather } from './mockWeather.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const output = join(root, 'output/playwright/webkit')
@@ -44,7 +45,9 @@ async function verify(browser, url, scene) {
   try {
     const target = new URL(url)
     if (forceWebGL) target.searchParams.set('backend', 'webgl2')
+    await stubForecast(page)
     await page.goto(target.href)
+    await enableMockWeather(page)
     await button('設定').click()
     await button('開発者モード').click()
     // Wait for two 500 ms reporting windows after enabling GPU timings.

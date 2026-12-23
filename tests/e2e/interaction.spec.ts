@@ -1,14 +1,17 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { stubForecast, enableMockWeather } from '../bench/mockWeather'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const timeout = 20_000
 
 async function openMap(page: Page) {
+  await stubForecast(page)
   await page.goto('/')
   const canvas = page.locator('canvas').first()
   await expect(canvas).toHaveAttribute('data-backend', /webgpu|webgl/i, { timeout: 60_000 })
   await expect(canvas).toHaveAttribute('data-tiles', /^[1-9]/, { timeout })
   await expect(button(page, '設定')).toBeVisible({ timeout })
+  await enableMockWeather(page)
   return canvas
 }
 

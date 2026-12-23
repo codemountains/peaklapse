@@ -60,6 +60,14 @@
 .peak-heading time { margin: 7px 0 0 57px; gap: 10px; font-size: 14px; letter-spacing: .06em; }
 .peak-heading b { font-weight: 600; }
 .peak-heading time span { margin-left: -5px; font-size: 10px; letter-spacing: .08em; }
+.forecast-summary { margin: 7px 0 0 57px; font-size: 13px; }
+.forecast-summary div { gap: 6px; }
+.forecast-summary span { margin-right: 5px; font-size: 12px; }
+.forecast-summary svg:nth-of-type(2) { margin-left: 10px; }
+.forecast-summary p { margin-top: 5px; font-size: 11px; }
+.peak-heading:has(.forecast-summary)::before {
+  background: radial-gradient(ellipse at top left, #081427a6 5%, #08142763 42%, transparent 74%);
+}
 
 .map-tools, .restore { top: var(--top); right: var(--right); gap: 12px; }
 .map-tools .glass, .peak-ui .restore { border-radius: 999px; background-color: rgb(20 30 44 / 53%); }
@@ -76,12 +84,16 @@
 .peak-ui .restore { position: absolute; }
 .map-buttons [aria-expanded=true], .preset-trigger[aria-expanded=true] { background: var(--frost); color: var(--light); }
 .peak-ui .source {
+  gap: 14px;
   bottom: calc(7px + env(safe-area-inset-bottom));
   right: calc(12px + env(safe-area-inset-right));
   font-size: 10px;
   padding: 2px 3px;
   text-shadow: 0 1px 3px #111, 0 0 8px #111;
 }
+.source button { color: var(--light); font-size: 12px; }
+.forecast-error p { color: var(--haze); font-size: 12px; margin: 5px 0 12px; }
+.play-control:disabled, .time-track input:disabled { opacity: .45; cursor: default; }
 
 /* The solar markers use the same JST range as the scrubber. */
 .control-dock {
@@ -128,7 +140,7 @@
   top: 6px;
   width: 100%;
   height: 4px;
-  background: linear-gradient(90deg, #fff4 1px, transparent 1px) 0 0 / calc(100% / 24) 100%;
+  background: linear-gradient(90deg, #fff4 1px, transparent 1px) 0 0 / calc(100% / var(--hours, 23)) 100%;
   border-right: 1px solid #fff4;
 }
 .time-track input {
@@ -155,6 +167,7 @@
   background: var(--light);
 }
 .scrub-time {
+  white-space: nowrap;
   display: none;
   position: absolute;
   bottom: calc(100% + 18px);
@@ -167,11 +180,12 @@
   pointer-events: none;
 }
 .time-track input:is(:active, :focus-visible) + .scrub-time { display: block; }
-.time-ticks { font-size: 10px; font-weight: 500; line-height: 15px; color: var(--haze); letter-spacing: .025em; }
-.time-ticks span { width: 0; display: flex; justify-content: center; }
+.time-track:has([max="1439"]) { --hours: 24; }
+.time-ticks { height: 15px; font-size: 10px; font-weight: 500; line-height: 15px; color: var(--haze); letter-spacing: .025em; }
+.time-ticks span { position: absolute; width: 0; display: flex; justify-content: center; }
 .time-ticks span:first-child { justify-content: flex-start; }
 .time-ticks span:last-child { justify-content: flex-end; }
-@container (max-width: 200px) {
+@container (max-width: 250px) {
   .time-ticks span:nth-child(even) { display: none; }
 }
 @container (max-width: 155px) {
@@ -220,6 +234,7 @@
   padding: 9px 12px;
 }
 .preset-list small { display: block; font-size: 11px; margin-top: 2px; color: var(--haze); }
+.preset-list .refresh { margin-top: 5px; font-size: 12px; color: var(--haze); }
 .preset-list [aria-pressed=true], .choice-row [aria-pressed=true] { color: var(--light); background: #ffdfaa1e; }
 
 .settings-panel {
@@ -292,6 +307,21 @@
 .references { color: var(--haze); font-size: 11px; line-height: 1.7; }
 .references summary { padding: 6px 0; }
 .references p { margin-bottom: 7px; }
+.references a { text-decoration: underline; }
+.mock-action { width: 100%; padding: 8px; margin-bottom: 10px; border-radius: 8px; background: var(--frost); color: var(--light); }
+.forecast-details { font-size: 12px; }
+.forecast-details h3 { font-weight: 600; }
+.forecast-details h4, .forecast-details p { font-size: 11px; color: var(--haze); line-height: 1.65; }
+.forecast-details h4 { margin-top: 11px; }
+.forecast-details strong { display: block; margin-block: 2px; font-size: 15px; }
+.forecast-details summary { color: var(--light); padding-block: 9px; }
+.forecast-details table { font-size: 11px; text-align: right; width: 100%; margin-bottom: 10px; }
+.forecast-details th { font-weight: 500; color: var(--haze); }
+.forecast-details .representative :is(th, td) { color: var(--light); background: #ffdfaa13; }
+.landscape:has(+ .peak-ui :is(.forecast-error, .engine-status[role="status"])) canvas {
+  filter: grayscale(1) brightness(.55);
+}
+.forecast-details tr { border-bottom: 1px solid var(--line); line-height: 1.9; }
 .metrics dt { font-size: 12px; color: var(--haze); }
 .metrics div { padding-block: 3px; }
 .engine-status {
@@ -337,6 +367,9 @@
   .peak-heading .altitude span { font-size: 11px; }
   .peak-heading .demo { font-size: 9px; padding: 2px 5px; }
   .peak-heading time { margin: 6px 0 0 43px; font-size: 12px; gap: 8px; }
+  .forecast-summary { margin: 5px 0 0 43px; font-size: 12px; }
+  .forecast-summary p { font-size: 10px; }
+  .peak-ui:has(.settings-panel) .forecast-summary { display: none; }
   .map-tools, .map-buttons { flex-direction: column; }
   .map-tools { gap: 10px; }
   .map-buttons { padding: 1px; }
@@ -359,6 +392,8 @@
 }
 @media (max-width: 360px) {
   .peak-ui { --edge: 10px; }
+  .forecast-summary { margin-left: 0; }
+  .forecast-summary span { font-size: 11px; }
   .preset-trigger { font-size: 12px; gap: 4px; }
   .settings-panel { padding-inline: 12px; }
   .panel-title { margin-inline: -12px; padding-left: 12px; }

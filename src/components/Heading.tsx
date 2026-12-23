@@ -1,9 +1,13 @@
+import { Cloud, Wind } from 'lucide-react'
 import { useSimulation } from '../stores/simulation'
-import { jstTime } from './clock'
+import { models } from '../stores/forecast'
+import { jstStamp, jstTime } from './clock'
 
 export function Heading() {
   const date = useSimulation((s) => s.date)
   const minutes = useSimulation((s) => s.minutes)
+  const mock = useSimulation((s) => s.mock)
+  const { model, series, layer } = useSimulation((s) => s.forecast)
   return (
     <header className="peak-heading absolute">
       <div className="flex items-center">
@@ -24,15 +28,31 @@ export function Heading() {
         <span className="altitude">
           3,180 <span>m</span>
         </span>
-        <span className="demo" title="天候にはモックデータを使用しています">
-          天候デモ
-        </span>
+        <span className="demo">{mock ? '開発用モック' : models[model]}</span>
       </div>
-      <time className="flex items-baseline" dateTime={`${date}T${jstTime(minutes)}:00+09:00`}>
+      <time
+        className="flex items-baseline"
+        aria-label={mock ? undefined : '予報対象日時'}
+        dateTime={`${date}T${jstTime(minutes)}:00+09:00`}
+      >
         {date.replaceAll('-', '.')}
         <b>{jstTime(minutes)}</b>
         <span>JST</span>
       </time>
+      {!mock && series && (
+        <div className="forecast-summary">
+          {layer && (
+            <div className="flex items-center">
+              <span>海抜 {Math.round(layer.sampleHeightM).toLocaleString('ja-JP')} m</span>
+              <Cloud size={15} aria-label="代表面の雲量" />
+              <b>{layer.coverage}%</b>
+              <Wind size={15} aria-label="代表面の風速" />
+              <b>{layer.windSpeed.toFixed(1)} m/s</b>
+            </div>
+          )}
+          <p>1地点の推定表示 · {jstStamp(series.fetchedAt)} 取得</p>
+        </div>
+      )}
     </header>
   )
 }

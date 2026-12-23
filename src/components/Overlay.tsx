@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Eye, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { useSimulation } from '../stores/simulation'
-import { usePlayback } from './clock'
+import { useForecast, usePlayback } from './clock'
+import { models } from '../stores/forecast'
 import { Heading } from './Heading'
 import { MapTools } from './controls/MapTools'
 import { Presets } from './controls/Presets'
@@ -11,6 +12,28 @@ import { DeveloperPanel } from './panels/DeveloperPanel'
 import './overlay.css'
 
 type Popup = 'settings' | 'weather' | 'view' | null
+
+function ForecastStatus() {
+  const mock = useSimulation((s) => s.mock)
+  const { layer, series, model, error } = useSimulation((s) => s.forecast)
+  if (mock || layer) return null
+  if (!series && !error)
+    return (
+      <div role="status" className="engine-status glass flex items-center gap-3">
+        <LoaderCircle size={18} className="motion-safe:animate-spin" />
+        {models[model]} の予報を取得中
+      </div>
+    )
+  return (
+    <div role="alert" className="forecast-error engine-status glass text-center">
+      <h2>{error ?? 'この時刻は雲の描画に必要なデータが足りません'}</h2>
+      <p>{models[model]} · 気象表示を停止中</p>
+      <button type="button" onClick={() => void useSimulation.getState().loadForecast(model, true)}>
+        再試行
+      </button>
+    </div>
+  )
+}
 
 function Status() {
   const status = useSimulation((s) => s.status)
@@ -26,7 +49,7 @@ function Status() {
         </button>
       </div>
     )
-  if (status === 'ready' && !message) return null
+  if (status === 'ready' && !message) return <ForecastStatus />
   return (
     <div role="status" className={`engine-status glass flex items-center gap-3 ${status}`}>
       {status === 'loading' && <LoaderCircle size={18} className="motion-safe:animate-spin shrink-0" />}
@@ -44,6 +67,8 @@ export function Overlay() {
   const [hidden, setHidden] = useState(false)
   const debug = useSimulation((s) => s.debug)
   const ready = useSimulation((s) => s.status === 'ready')
+  const mock = useSimulation((s) => s.mock)
+  useForecast()
   usePlayback()
 
   useEffect(() => {
@@ -110,15 +135,33 @@ export function Overlay() {
             {debug && <DeveloperPanel close={closeDebug} />}
           </>
         ))}
-      <a
-        className="source absolute"
-        href="https://maps.gsi.go.jp/development/ichiran.html"
-        target="_blank"
-        rel="noreferrer"
-        title="国土地理院の標高タイルと全国最新写真を加工して作成"
-      >
-        地理院タイルを加工して作成
-      </a>
+      <div className="source absolute flex items-center">
+        {mock ? (
+          <button
+            type="button"
+            onClick={() => {
+              setPopup(null)
+              if (debug) closeDebug()
+              const state = useSimulation.getState()
+              void state.loadForecast(state.forecast.model)
+            }}
+          >
+            予報に戻る
+          </button>
+        ) : (
+          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+            Weather by Open-Meteo
+          </a>
+        )}
+        <a
+          href="https://maps.gsi.go.jp/development/ichiran.html"
+          target="_blank"
+          rel="noreferrer"
+          title="国土地理院の標高タイルと全国最新写真を加工して作成"
+        >
+          地理院タイルを加工して作成
+        </a>
+      </div>
     </div>
   )
 }

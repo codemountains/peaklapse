@@ -1,5 +1,18 @@
-import { Binoculars, Check, ChevronDown, Cloud, CloudFog, CloudSun, Cloudy, Sun } from 'lucide-react'
+import {
+  Binoculars,
+  Check,
+  ChevronDown,
+  Cloud,
+  CloudFog,
+  CloudSun,
+  Cloudy,
+  Sun,
+  Layers,
+  RefreshCw,
+} from 'lucide-react'
 import { useSimulation } from '../../stores/simulation'
+import { models } from '../../stores/forecast'
+import type { ForecastModel } from '../../weather/openMeteo'
 import { preset, type WeatherId } from '../../weather'
 
 const weatherOptions = {
@@ -10,13 +23,14 @@ const weatherOptions = {
   overcast: { label: '曇天', icon: Cloudy },
 } satisfies Record<WeatherId, { label: string; icon: typeof Sun }>
 
-const views = [
+const forecastViews = [
   ['南東上空', '槍ヶ岳を見渡す'],
   ['槍ヶ岳山頂', '穂高連峰を望む'],
   ['穂高連峰', '北の槍ヶ岳を望む'],
-  ['雲海の上', '雲の広がりを見渡す'],
+  ['北東上空', '槍ヶ岳と穂高連峰を望む'],
   ['槍沢', '谷から槍ヶ岳を見上げる'],
 ]
+const mockViews = forecastViews.with(3, ['雲海の上', '雲の広がりを見渡す'])
 
 type Selector = 'weather' | 'view'
 interface Props {
@@ -26,12 +40,15 @@ interface Props {
 
 export function Presets({ active, onOpen }: Props) {
   const weather = useSimulation((s) => s.weather)
+  const mock = useSimulation((s) => s.mock)
+  const views = mock ? mockViews : forecastViews
+  const model = useSimulation((s) => s.forecast.model)
   const view = useSimulation((s) => s.view)
   const WeatherIcon = weatherOptions[weather].icon
   const trigger = (id: Selector, name: string, value: string, Icon: typeof Sun) => (
     <button
       type="button"
-      aria-label={`${name}プリセット ${value}`}
+      aria-label={`${name} ${value}`}
       aria-expanded={active === id}
       aria-controls={active === id ? id : undefined}
       onClick={() => onOpen(active === id ? null : id)}
@@ -51,8 +68,38 @@ export function Presets({ active, onOpen }: Props) {
 
   return (
     <div className="presets relative flex items-center" data-popup="presets">
-      {trigger('weather', '天候', weatherOptions[weather].label, WeatherIcon)}
-      {active === 'weather' && (
+      {mock
+        ? trigger('weather', '天候プリセット', weatherOptions[weather].label, WeatherIcon)
+        : trigger('weather', '予報モデル', models[model], Layers)}
+      {active === 'weather' && !mock && (
+        <section id="weather" aria-label="予報モデル" className="glass popup preset-list">
+          <h2>予報モデル · Open-Meteo</h2>
+          {(Object.keys(models) as ForecastModel[]).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={model === key}
+              onClick={() => select(() => void useSimulation.getState().loadForecast(key))}
+            >
+              <span className="grow">
+                {models[key]}
+                <small>
+                  {key === 'jma_msm' ? '気象庁 · メソモデル' : '米国海洋大気庁 · 全球モデル'}
+                </small>
+              </span>
+              {model === key && <Check size={16} />}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="refresh"
+            onClick={() => select(() => void useSimulation.getState().loadForecast(model, true))}
+          >
+            <RefreshCw size={15} /> 最新の予報を取得
+          </button>
+        </section>
+      )}
+      {active === 'weather' && mock && (
         <section id="weather" aria-label="天候" className="glass popup preset-list">
           <h2>天候プリセット（モックデータ）</h2>
           {(Object.keys(weatherOptions) as WeatherId[]).map((key) => {
@@ -82,7 +129,7 @@ export function Presets({ active, onOpen }: Props) {
         </section>
       )}
       <span className="divider" />
-      {trigger('view', '視点', views[view][0], Binoculars)}
+      {trigger('view', '視点プリセット', views[view][0], Binoculars)}
       {active === 'view' && (
         <section id="view" aria-label="視点" className="glass popup preset-list">
           <h2>視点プリセット</h2>

@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { stubForecast, enableMockWeather } from '../bench/mockWeather'
 
-const dir = 'output/playwright'
+const dir = 'output/playwright/tmp'
 const issues = new WeakMap<Page, string[]>()
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: dir + '/' + name + '.png', animations: 'disabled' })
@@ -31,8 +32,10 @@ async function settle(page: Page) {
   await expect(page.locator('canvas')).toHaveAttribute('data-pending', '0')
 }
 async function open(page: Page, gl = false) {
+  await stubForecast(page)
   await page.goto(gl ? '/?backend=webgl2' : '/')
   await expect(page.getByRole('button', { name: '設定', exact: true })).toBeVisible({ timeout: 30000 })
+  await enableMockWeather(page)
   await expect(page.locator('canvas')).toHaveCount(1)
   await settle(page)
   await expect(page.locator('canvas')).toHaveAttribute(
@@ -59,7 +62,7 @@ async function time(page: Page, minutes: number) {
   await page.waitForTimeout(400)
 }
 
-test('初期画面・5天候・5視点・朝夕の実描画', async ({ page }) => {
+test('開発者モードの5天候・5視点・朝夕の実描画', async ({ page }) => {
   await open(page)
   const frames: Record<string, unknown> = {}
   async function save(id: string) {
@@ -118,7 +121,7 @@ test.describe('縦長画面', () => {
     hasTouch: true,
     isMobile: true,
   })
-  test('スマートフォンサイズの起動画面', async ({ page }) => {
+  test('スマートフォンサイズの雲海プリセット', async ({ page }) => {
     await open(page)
     await shot(page, '07-mobile')
   })

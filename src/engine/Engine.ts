@@ -14,6 +14,7 @@ import { PeakLabels } from './PeakLabels'
 
 const views = ['aerial', 'summit', 'hotaka', 'sea', 'valley'] as const
 const { getState, setState } = useSimulation
+const noClouds = { base: 0, top: 1, coverage: 0, density: 0, windDirection: 0, windSpeed: 0 }
 
 export class Engine {
   private readonly lifetime = new AbortController()
@@ -162,7 +163,14 @@ export class Engine {
         if (moving) previousMotion = now
         const interactive = now - previousMotion < 160 && previousMotion > 0
         const level = interactive ? (quality === 'high' ? 'medium' : 'low') : quality
-        const desired = weather.update(state.clouds, dt, level, state.cloudShadows)
+        const desired = weather.update(
+          state.mock ? state.clouds : (state.forecast.layer ?? noClouds),
+          dt,
+          level,
+          state.cloudShadows,
+          // Keep the same noise phase when an hourly refresh shifts the forecast window.
+          state.mock ? undefined : state.minutes * 60,
+        )
         const scale = Math.max(
           1 / Math.max(1, Math.min(canvas.width, canvas.height)),
           resolution.apply(desired),

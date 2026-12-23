@@ -4,6 +4,7 @@ import { preview } from 'vite'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { cpus, platform, release } from 'node:os'
 import assert from 'node:assert/strict'
+import { stubForecast, enableMockWeather } from './mockWeather.ts'
 
 const dir = 'output/playwright'
 await mkdir(dir, { recursive: true })
@@ -35,6 +36,7 @@ try {
       if (r.status() >= 400) errors.push([r.status(), r.url()])
     })
     await page.addInitScript(() => performance.setResourceTimingBufferSize(3000))
+    await stubForecast(page)
     await page.goto(url + (scenario === 'webgl2' ? '?backend=webgl2' : ''))
     const button = (name) => page.getByRole('button', { name, exact: true })
     await button('設定').waitFor({ timeout: 30000 })
@@ -48,6 +50,7 @@ try {
         bytes: entries.reduce((n, e) => n + e.encodedBodySize, 0),
       }
     })
+    await enableMockWeather(page)
     await button('設定').click()
     if (scenario === 'medium' || scenario === 'low')
       await button(scenario === 'medium' ? '標準' : '低').click()

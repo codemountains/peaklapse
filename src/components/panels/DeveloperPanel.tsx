@@ -37,12 +37,25 @@ function Metrics() {
 
 export function DeveloperPanel({ close }: { close: () => void }) {
   const visualization = useSimulation((s) => s.visualization)
+  const mock = useSimulation((s) => s.mock)
   return (
     <section aria-label="開発者モード" className="glass popup settings-panel">
       <div className="panel-title flex items-center justify-between">
         <h2>開発者モード</h2>
         <Close onClose={close} />
       </div>
+      <button
+        type="button"
+        className="mock-action"
+        onClick={() => {
+          close()
+          const state = useSimulation.getState()
+          if (mock) void state.loadForecast(state.forecast.model)
+          else state.startMock()
+        }}
+      >
+        {mock ? '予報に戻る' : 'モック天候を使う'}
+      </button>
       <Metrics />
       <div className="setting-group">
         <Toggle label="ワイヤーフレーム" field="wireframe" />

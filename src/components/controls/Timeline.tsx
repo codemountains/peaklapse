@@ -1,23 +1,49 @@
 import { Pause, Play, Sunrise, Sunset } from 'lucide-react'
 import { useSimulation } from '../../stores/simulation'
-import { jstTime } from '../clock'
+import { HOUR, LAST_HOUR, japanTime } from '../../stores/forecast'
+import { jstStamp, jstTime } from '../clock'
+import { daylightHours } from '../../engine/atmosphere/SunController'
 
-function SolarMarker({ at, dawn }: { at: number | null; dawn?: boolean }) {
+function SolarMarker({ at, dawn, start }: { at: number | null; dawn?: boolean; start?: number }) {
   if (at === null || !Number.isFinite(at)) return null
   const Icon = dawn ? Sunrise : Sunset
-  const label = `${dawn ? '日の出' : '日の入り'} ${jstTime(at)} に移動`
+  const forecast = start !== undefined
+  const delta = at - (start ?? 0)
+  if (forecast && (delta < 0 || delta > LAST_HOUR * 60)) return null
+  const index = Math.round(delta / 60)
+  const event = dawn ? '日の出' : '日の入り'
+  const label = `${event} ${jstTime(at)}${forecast ? ' に近い予報' : ''}に移動`
+  const position = forecast ? delta / (LAST_HOUR * 60) : at / 1440
   return (
     <button
       type="button"
       className="solar-marker flex items-center gap-1"
-      style={{ left: `${at / 14.4}%` }}
+      style={{ left: `clamp(30px, ${position * 100}%, 100% - 30px)` }}
       aria-label={label}
       title={label}
-      onClick={() => useSimulation.getState().setMinutes(at)}
+      onClick={() => {
+        const state = useSimulation.getState()
+        if (forecast) state.selectHour(index)
+        else state.setMinutes(at)
+      }}
     >
       <Icon size={15} />
       <span>{jstTime(at)}</span>
     </button>
+  )
+}
+
+function SolarEvents({ startMs }: { startMs: number }) {
+  const { date, minutes } = japanTime(startMs)
+  const today = daylightHours(date)
+  const next = daylightHours(japanTime(startMs + 24 * HOUR).date)
+  return (
+    <>
+      <SolarMarker dawn at={today.sunrise} start={minutes} />
+      <SolarMarker at={today.sunset} start={minutes} />
+      <SolarMarker dawn at={next.sunrise} start={minutes - 1440} />
+      <SolarMarker at={next.sunset} start={minutes - 1440} />
+    </>
   )
 }
 
@@ -26,41 +52,68 @@ export function Timeline() {
   const minutes = useSimulation((s) => s.minutes)
   const sunrise = useSimulation((s) => s.sunrise)
   const sunset = useSimulation((s) => s.sunset)
+  const mock = useSimulation((s) => s.mock)
+  const { index, startMs, series } = useSimulation((s) => s.forecast)
   const action = playing ? '一時停止' : '時刻を再生'
-  const position = `${(minutes / 1439) * 100}%`
+  const value = mock ? minutes : index
+  const max = mock ? 1439 : LAST_HOUR
+  const position = `${(value / max) * 100}%`
+  const label = mock ? jstTime(minutes) : jstStamp(startMs + index * HOUR)
   const Icon = playing ? Pause : Play
+  function togglePlay() {
+    if (!mock && !playing && index === LAST_HOUR) useSimulation.getState().selectHour(0, true)
+    else useSimulation.setState({ playing: !playing })
+  }
   return (
     <div className="timeline flex items-center">
       <button
         type="button"
         className="play-control grid place-items-center"
-        onClick={() => useSimulation.setState({ playing: !playing })}
+        onClick={togglePlay}
+        disabled={!mock && !series}
         aria-label={action}
         title={action}
       >
         <Icon size={17} className={playing ? '' : 'ml-0.5'} fill="currentColor" />
       </button>
       <div className="time-track relative grow">
-        <SolarMarker dawn at={sunrise} />
-        <SolarMarker at={sunset} />
+        {mock ? (
+          <>
+            <SolarMarker dawn at={sunrise} />
+            <SolarMarker at={sunset} />
+          </>
+        ) : (
+          series && <SolarEvents startMs={startMs} />
+        )}
         <div className="rail" aria-hidden="true">
           <div style={{ width: position }} />
         </div>
         <input
           type="range"
-          aria-label="シミュレーション時刻"
-          aria-valuetext={`${jstTime(minutes)} JST`}
+          aria-label={mock ? 'シミュレーション時刻' : '予報対象時刻'}
+          aria-valuetext={`${label} JST`}
           min={0}
-          max={1439}
-          value={minutes}
-          onChange={(event) => useSimulation.getState().setMinutes(event.target.valueAsNumber)}
+          max={max}
+          value={value}
+          disabled={!mock && !series}
+          onChange={({ currentTarget }) => {
+            const state = useSimulation.getState()
+            if (mock) state.setMinutes(currentTarget.valueAsNumber)
+            else state.selectHour(currentTarget.valueAsNumber)
+          }}
         />
-        <span className="scrub-time" style={{ left: position }} aria-hidden="true">
-          {jstTime(minutes)}
+        <span
+          className="scrub-time"
+          style={{ left: `clamp(40px, ${position}, 100% - 40px)` }}
+          aria-hidden="true"
+        >
+          {label}
         </span>
-        <div className="time-ticks absolute inset-x-0 bottom-0 flex justify-between" aria-hidden="true">
-          {[0, 6, 12, 18, 24].map((hour) => (
-            <span key={hour}>{jstTime(hour * 60)}</span>
+        <div className="time-ticks absolute inset-x-0 bottom-0" aria-hidden="true">
+          {(mock ? [0, 6, 12, 18, 24] : [0, 6, 12, 18, LAST_HOUR]).map((hour) => (
+            <span key={hour} style={{ left: `${(100 * hour) / (mock ? 24 : LAST_HOUR)}%` }}>
+              {jstTime(mock ? hour * 60 : japanTime(startMs + hour * HOUR).minutes)}
+            </span>
           ))}
         </div>
       </div>

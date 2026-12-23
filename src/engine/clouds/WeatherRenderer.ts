@@ -12,6 +12,7 @@ export const qualityLevels = {
 // Only rendering parameters and accumulated displacement live on the GPU.
 // A direction is meteorological (from), clockwise from geographic north.
 export class WeatherRenderer {
+  private wasForecast = false
   readonly base = uniform(1200)
   readonly depth = uniform(1200)
   readonly coverage = uniform(0.9)
@@ -22,16 +23,30 @@ export class WeatherRenderer {
   readonly lightSteps = uniform(4)
   readonly shadowSteps = uniform(2)
 
-  update(settings: CloudSettings, dt: number, quality: Quality, shadow: boolean) {
+  update(
+    settings: CloudSettings,
+    dt: number,
+    quality: Quality,
+    shadow: boolean,
+    forecastSeconds?: number,
+  ) {
     const { base, top, coverage, density, windDirection, windSpeed } = settings
     this.base.value = base
     this.depth.value = Math.max(1, top - base)
     this.coverage.value = coverage / 100
     this.density.value = density
     const angle = (windDirection * Math.PI) / 180
-    this.drift.value.x -= dt * windSpeed * Math.sin(angle)
-    this.drift.value.z += dt * windSpeed * Math.cos(angle)
-    this.evolution.value += dt * 0.003
+    // Anchor each forecast frame to the same noise origin, independent of playback history.
+    // Only the developer presets accumulate displacement in real time.
+    if (forecastSeconds !== undefined || this.wasForecast) {
+      this.drift.value.set(0, 0, 0)
+      this.evolution.value = 0
+    }
+    this.wasForecast = forecastSeconds !== undefined
+    const seconds = forecastSeconds ?? dt
+    this.drift.value.x -= seconds * windSpeed * Math.sin(angle)
+    this.drift.value.z += seconds * windSpeed * Math.cos(angle)
+    this.evolution.value += seconds * 0.003
     const q = qualityLevels[quality]
     this.steps.value = q.steps
     this.lightSteps.value = q.light

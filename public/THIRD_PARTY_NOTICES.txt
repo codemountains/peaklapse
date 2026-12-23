@@ -1,3 +1,20 @@
+Peaklapse | 気象データの出典
+
+Weather by Open-Meteo https://open-meteo.com/
+気象庁（JMA）MSM https://open-meteo.com/en/docs/jma-api
+米国海洋大気庁（NOAA NCEP）GFS https://open-meteo.com/en/docs/gfs-api
+
+Open-Meteo の API データは Creative Commons Attribution 4.0 International（CC BY 4.0）で提供されています。
+https://open-meteo.com/en/licence
+https://creativecommons.org/licenses/by/4.0/
+
+Peaklapse は槍ヶ岳1地点の気圧面ごとの予報値を加工し、代表する雲層の高度範囲を推定しています。雲の配置と形はノイズを用いた描画表現です。
+無料 API の利用は非商用に限られます。商用利用前に Open-Meteo の利用規約と契約プランを確認してください。
+https://open-meteo.com/en/terms
+https://open-meteo.com/en/pricing
+
+----------------------------------------------------------------------
+
 Peaklapse | 地形・写真の出典
 
 Peaklapse は国土地理院の[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)のうち、標高タイル（基盤地図情報数値標高モデル）と写真（全国最新写真〈シームレス〉、全国ランドサットモザイク画像）を加工して作成しています。標高は海抜メートルです。雲、空、照明、時刻変化はアプリによる表現です。
